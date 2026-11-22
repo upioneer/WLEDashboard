@@ -250,6 +250,13 @@ export function MatrixEditor() {
     return () => clearInterval(timer)
   }, [mode, pushing, pushDeviceId, pixels, cols, rows, marqueeSerpentine, devices, addToast])
 
+  // Ensure any active DDP push (draw or marquee) clears on unmount
+  useEffect(() => {
+    return () => {
+      stopPushWithClear()
+    }
+  }, [stopPushWithClear])
+
   const handlePixelMouseDown = (index, e) => {
     e?.preventDefault()
     if (e?.button === 2) {

@@ -25,18 +25,18 @@ test('Config Backup & Restore API', async (t) => {
   const fastify = Fastify({ logger: false })
   await fastify.register(configRoutes)
 
-  await t.test('GET /api/config/export includes schema version, row counts, and all 18 tables', async () => {
+  await t.test('GET /api/config/export includes schema version, row counts, and all 19 tables', async () => {
     const res = await fastify.inject({ method: 'GET', url: '/config/export' })
     assert.equal(res.statusCode, 200)
     const body = JSON.parse(res.body)
 
-    assert.equal(body.schema_version, '0.24.0')
+    assert.equal(body.schema_version, '0.32.0')
     assert.ok(body.exported_at)
     assert.ok(body.row_counts)
     assert.ok(body.data)
 
     const expectedTables = [
-      'devices', 'groups', 'group_members', 'group_children',
+      'devices', 'groups', 'group_members', 'group_children', 'virtual_strips',
       'settings', 'presets', 'schedules', 'routines', 'routine_steps',
       'dwellings', 'floors', 'rooms', 'anchors', 'animations',
       'palettes', 'matrices', 'matrix_drawings', 'studio_objects'
@@ -142,5 +142,61 @@ test('Config Backup & Restore API', async (t) => {
     const allDevs = db.prepare('SELECT id FROM devices').all()
     assert.equal(allDevs.length, 1)
     assert.equal(allDevs[0].id, 'sole-device')
+  })
+
+  await t.test('POST /api/config/import preserves virtual_strips, marquee metadata, serpentine, and schedule recurrence', async () => {
+    const richPayload = {
+      mode: 'merge',
+      data: {
+        devices: [{ id: 'sole-device', name: 'Living Room', ip_address: '192.168.1.200', led_count: 60 }],
+        virtual_strips: [{
+          id: 'vs-1',
+          name: 'Hallway',
+          members_json: JSON.stringify([{ device_id: 'sole-device', offset: 0, length: 60, reverse: false }]),
+          total_leds: 60,
+          auto_resume: 1,
+        }],
+        matrices: [{ id: 'mat-1', device_id: 'sole-device', name: 'Banner', width: 32, height: 8, serpentine: 1 }],
+        matrix_drawings: [{
+          id: 'draw-1',
+          name: 'Welcome Marquee',
+          width: 32,
+          height: 8,
+          pixels_json: '[]',
+          kind: 'marquee',
+          params_json: JSON.stringify({ rows: [{ text: 'HI', color: '#ff0055' }], speed: 12 }),
+        }],
+        schedules: [{
+          id: 'sch-1',
+          name: 'Weekday Sunset',
+          trigger_type: 'sunset',
+          trigger_value: '18:00',
+          target_type: 'device',
+          target_id: 'sole-device',
+          days_of_week: '[1,2,3,4,5]',
+          offset_minutes: -20,
+          payload_json: JSON.stringify({ on: true, bri: 200 }),
+          enabled: 1,
+        }],
+      },
+    }
+
+    const res = await fastify.inject({ method: 'POST', url: '/config/import', payload: richPayload })
+    assert.equal(res.statusCode, 200)
+    const db = getDb()
+    const vs = db.prepare('SELECT * FROM virtual_strips WHERE id = ?').get('vs-1')
+    assert.equal(vs.name, 'Hallway')
+    assert.equal(vs.auto_resume, 1)
+
+    const mat = db.prepare('SELECT * FROM matrices WHERE id = ?').get('mat-1')
+    assert.equal(mat.serpentine, 1)
+
+    const draw = db.prepare('SELECT * FROM matrix_drawings WHERE id = ?').get('draw-1')
+    assert.equal(draw.kind, 'marquee')
+    assert.ok(draw.params_json.includes('"HI"'))
+
+    const sch = db.prepare('SELECT * FROM schedules WHERE id = ?').get('sch-1')
+    assert.equal(sch.days_of_week, '[1,2,3,4,5]')
+    assert.equal(sch.offset_minutes, -20)
   })
 })

@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { studioApi } from '../lib/api.js'
 import { snapshotToCommand } from '../lib/commands.js'
-import { useDeviceStore } from './deviceStore.js'
+import { useDeviceStore, registerExternalCommandListener } from './deviceStore.js'
 
 export const useStudioStore = create((set, get) => ({
   // ── State ───────────────────────────────────────────────────────────────────
@@ -26,10 +26,11 @@ export const useStudioStore = create((set, get) => ({
   intensity: 128,
   previewColor: '#8b5cf6',
 
-  // Animation Timeline Player
+  // Animation Timeline Player (local preview + live hardware runs)
   currentAnimation: null,
   isPlaying: false,
   playheadMs: 0,
+  timelineStatus: { playing: false, runs: [] },
 
   // Studio sandbox: deviceId -> { name, snapshot } captured lazily before
   // the first Studio-originated command, restored on Studio exit unless kept
@@ -41,13 +42,22 @@ export const useStudioStore = create((set, get) => ({
 
   fetchStudioData: async () => {
     try {
-      const [effects, paletteCatalog, animations, customPalettes, shapes, studioObjects] = await Promise.all([
+      const [
+        effects,
+        paletteCatalog,
+        animations,
+        customPalettes,
+        shapes,
+        studioObjects,
+        timelineStatus,
+      ] = await Promise.all([
         studioApi.getEffects().catch(() => []),
         studioApi.getPaletteCatalog().catch(() => []),
         studioApi.listAnimations().catch(() => []),
         studioApi.listPalettes().catch(() => []),
         studioApi.getShapes().catch(() => ({})),
         studioApi.listObjects().catch(() => []),
+        studioApi.animationStatus().catch(() => ({ playing: false, runs: [] })),
       ])
 
       set({
@@ -60,6 +70,7 @@ export const useStudioStore = create((set, get) => ({
         objectChips: shapes.chips ?? {},
         powerDisclaimer: shapes.powerDisclaimer ?? '',
         studioObjects,
+        timelineStatus: timelineStatus ?? { playing: false, runs: [] },
         loading: false,
         error: null,
       })
@@ -95,6 +106,29 @@ export const useStudioStore = create((set, get) => ({
   deleteAnimation: async (id) => {
     await studioApi.deleteAnimation(id)
     set(s => ({ animations: s.animations.filter(a => a.id !== id) }))
+  },
+
+  // Live Hardware Timeline Playback
+  setTimelineStatus: (status) => set({
+    timelineStatus: status && typeof status === 'object' ? status : { playing: false, runs: [] },
+  }),
+
+  fetchTimelineStatus: async () => {
+    const status = await studioApi.animationStatus()
+    set({ timelineStatus: status ?? { playing: false, runs: [] } })
+    return status
+  },
+
+  playTimeline: async (animationId, opts) => {
+    const status = await studioApi.playAnimation(animationId, opts)
+    set({ timelineStatus: status ?? { playing: false, runs: [] } })
+    return status
+  },
+
+  stopTimeline: async (filter = null) => {
+    const status = await studioApi.stopAnimation(filter)
+    set({ timelineStatus: status ?? { playing: false, runs: [] } })
+    return status
   },
 
   // Custom Palettes CRUD
@@ -147,6 +181,20 @@ export const useStudioStore = create((set, get) => ({
       return { sandbox: { ...s.sandbox, [device.id]: { name: device.name, snapshot } } }
     })
   },
+  evictSandboxDevices: (deviceIds) => {
+    if (!Array.isArray(deviceIds) || deviceIds.length === 0) return
+    set(s => {
+      const keys = Object.keys(s.sandbox)
+      if (keys.length === 0) return s
+      const toRemove = new Set(deviceIds)
+      if (!keys.some((k) => toRemove.has(k))) return s
+      const next = {}
+      for (const k of keys) {
+        if (!toRemove.has(k)) next[k] = s.sandbox[k]
+      }
+      return { sandbox: next }
+    })
+  },
   clearSandbox: () => set({ sandbox: {} }),
   // Send every snapshot back through the normal command path, then clear.
   // Returns the number of devices restored.
@@ -156,9 +204,15 @@ export const useStudioStore = create((set, get) => ({
     const { sendCommand } = useDeviceStore.getState()
     await Promise.allSettled(entries.map(([id, { snapshot }]) => {
       const cmd = snapshotToCommand(snapshot)
-      return cmd ? sendCommand(id, cmd) : Promise.resolve()
+      return cmd ? sendCommand(id, cmd, { fromStudio: true }) : Promise.resolve()
     }))
     set({ sandbox: {} })
     return entries.length
   },
 }))
+
+// Whenever any manual command outside Studio touches a device, evict it from the
+// Studio sandbox so leaving Studio never overwrites the user's explicit selection.
+registerExternalCommandListener((deviceIds) => {
+  useStudioStore.getState().evictSandboxDevices(deviceIds)
+})

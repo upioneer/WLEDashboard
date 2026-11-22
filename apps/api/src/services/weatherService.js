@@ -131,14 +131,16 @@ export function buildWledPayloadFromCondition(conditionKey) {
 
   return {
     on: true,
+    pl: -1,
     seg: [
       {
+        id: 0,
         fx: config.fx ?? 0,
         ...(typeof config.fxName === 'string' ? { fxName: config.fxName } : {}),
         sx: config.sx ?? 128,
         ix: config.ix ?? 128,
+        pal: 0,
         col: config.col || [[255, 255, 255], [0, 0, 0], [0, 0, 0]],
-        lor: 0,
       },
     ],
   }

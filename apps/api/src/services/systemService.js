@@ -4,6 +4,8 @@ import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
 import { getDb, DB_PATH } from '../db/database.js'
 import { getPollerStats, clearStateCache, restartAllPolling, listDevices } from './deviceService.js'
+import { stopAllStrips } from './stripPlayer.js'
+import { stopTimeline } from './timelinePlayer.js'
 import { logEvent } from './loggerService.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -52,6 +54,7 @@ export function getSystemHealth() {
   const tableCounts = {
     devices: countTable('devices'),
     groups: countTable('groups'),
+    virtual_strips: countTable('virtual_strips'),
     presets: countTable('presets'),
     schedules: countTable('schedules'),
     routines: countTable('routines'),
@@ -60,6 +63,7 @@ export function getSystemHealth() {
     rooms: countTable('rooms'),
     anchors: countTable('anchors'),
     matrices: countTable('matrices'),
+    studio_objects: countTable('studio_objects'),
     settings: countTable('settings'),
   }
 
@@ -248,11 +252,16 @@ export function executeFactoryReset(confirmation) {
     throw new Error('Confirmation string mismatch. Expected "RESET".')
   }
 
+  // Stop any live streams or timelines before wiping database state
+  stopTimeline()
+  stopAllStrips({ restore: false }).catch(() => {})
+
   const db = getDb()
   db.transaction(() => {
     // Foreign key order delete
     db.prepare('DELETE FROM group_members').run()
     db.prepare('DELETE FROM group_children').run()
+    db.prepare('DELETE FROM virtual_strips').run()
     db.prepare('DELETE FROM presets').run()
     db.prepare('DELETE FROM routine_steps').run()
     db.prepare('DELETE FROM routines').run()
@@ -263,6 +272,7 @@ export function executeFactoryReset(confirmation) {
     db.prepare('DELETE FROM dwellings').run()
     db.prepare('DELETE FROM matrix_drawings').run()
     db.prepare('DELETE FROM matrices').run()
+    db.prepare('DELETE FROM studio_objects').run()
     db.prepare('DELETE FROM animations').run()
     db.prepare('DELETE FROM palettes').run()
     db.prepare('DELETE FROM groups').run()

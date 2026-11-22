@@ -51,6 +51,7 @@ function applyMigrations(db) {
     { version: 11, sql: migration_011 },
     { version: 12, sql: migration_012 },
     { version: 13, sql: migration_013 },
+    { version: 14, sql: migration_014 },
   ]
 
   for (const m of migrations) {
@@ -324,4 +325,9 @@ const migration_013 = `
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
+`
+
+const migration_014 = `
+  ALTER TABLE schedules ADD COLUMN days_of_week TEXT DEFAULT '[0,1,2,3,4,5,6]';
+  ALTER TABLE schedules ADD COLUMN offset_minutes INTEGER DEFAULT 0;
 `

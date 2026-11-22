@@ -16,6 +16,7 @@ import {
 import { CSS } from '@dnd-kit/utilities'
 import { useDeviceStore } from '../../stores/deviceStore.js'
 import { useGroupStore } from '../../stores/groupStore.js'
+import { useStudioStore } from '../../stores/studioStore.js'
 import { useUIStore } from '../../stores/uiStore.js'
 import { useSpatialStore } from '../../stores/spatialStore.js'
 import { DeviceCard } from '../../components/DeviceCard/DeviceCard.jsx'
@@ -24,6 +25,7 @@ import { SearchBar } from '../../components/SearchBar/SearchBar.jsx'
 import { IpChip } from '../../components/IpChip/IpChip.jsx'
 import { ReleaseNotesModal } from '../../components/ReleaseNotesModal/ReleaseNotesModal.jsx'
 import { extractDominantColor, blendColors, wledBriToPct, pctToWledBri } from '../../lib/colors.js'
+import { buildSolidColorPayload } from '../../lib/commands.js'
 import { isDeviceFirmwareOutdated, getEffectiveLatestVersion } from '../../lib/firmware.js'
 import { Toggle } from '../../components/Toggle/Toggle.jsx'
 import styles from './Dashboard.module.css'
@@ -91,10 +93,13 @@ function SortableCard({ device, disabled, room, animationDelay }) {
 // ─── Dashboard ────────────────────────────────────────────────────────────────
 
 export function Dashboard() {
-  const { devices, loading, error, fetchDevices, reorderDevices, latestFirmwareVersion, latestReleaseInfo, isFetchingFirmware, fetchLatestFirmware } = useDeviceStore()
+  const { devices, loading, error, fetchDevices, reorderDevices, sendCommand, latestFirmwareVersion, latestReleaseInfo, isFetchingFirmware, fetchLatestFirmware } = useDeviceStore()
   const { groups, fetchGroups } = useGroupStore()
+  const studioEffects = useStudioStore(s => s.effects)
+  const fetchStudioData = useStudioStore(s => s.fetchStudioData)
   const { hierarchy, fetchHierarchy } = useSpatialStore()
   const setHeaderAccentColor = useUIStore(s => s.setHeaderAccentColor)
+  const addToast = useUIStore(s => s.addToast)
   const sortMode = useUIStore(s => s.dashboardSortMode)
   const setSortMode = useUIStore(s => s.setDashboardSortMode)
   const viewMode = useUIStore(s => s.dashboardViewMode)
@@ -106,12 +111,14 @@ export function Dashboard() {
   const [localOrder, setLocalOrder] = useState([])
   const [activeId, setActiveId]     = useState(null)
   const [showReleaseNotes, setShowReleaseNotes] = useState(false)
+  const [masterBusy, setMasterBusy] = useState(false)
 
   useEffect(() => {
     fetchDevices()
     fetchGroups()
     fetchHierarchy()
-  }, [fetchDevices, fetchGroups, fetchHierarchy])
+    if (studioEffects.length === 0) fetchStudioData()
+  }, [fetchDevices, fetchGroups, fetchHierarchy, studioEffects.length, fetchStudioData])
 
   // Keep local order in sync with store (e.g. after initial load or external add)
   useEffect(() => {
@@ -196,6 +203,27 @@ export function Dashboard() {
   const offCount      = devices.filter(d => d.is_online && !(d.liveState?.on ?? false)).length
   const outdatedCount = devices.filter(d => isDeviceFirmwareOutdated(d, effectiveLatestVersion)).length
 
+  const handleMasterPower = useCallback(async (turnOn) => {
+    const onlineDevs = devices.filter(d => d.is_online === 1)
+    if (onlineDevs.length === 0 || masterBusy) return
+    setMasterBusy(true)
+    try {
+      await Promise.allSettled(onlineDevs.map((d) => {
+        const bri = d.liveState?.bri ?? 0
+        if (turnOn && bri < 13) {
+          return sendCommand(d.id, { on: true, bri: 128, seg: [{ id: 0, bri: 128 }] })
+        }
+        return sendCommand(d.id, { on: turnOn })
+      }))
+      addToast({
+        message: `${turnOn ? 'Turned on' : 'Turned off'} ${onlineDevs.length} online ${onlineDevs.length === 1 ? 'device' : 'devices'}`,
+        type: 'success',
+      })
+    } finally {
+      setMasterBusy(false)
+    }
+  }, [devices, masterBusy, sendCommand, addToast])
+
   // dnd-kit sensors
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } })
@@ -252,6 +280,29 @@ export function Dashboard() {
         </div>
 
         <div className={styles.headerRight}>
+          {onlineCount > 0 && (
+            <div className={styles.masterControls} role="group" aria-label="Master power controls">
+              <button
+                type="button"
+                className={styles.masterBtn}
+                disabled={masterBusy}
+                onClick={() => handleMasterPower(true)}
+                title="Turn on all online devices"
+              >
+                All On
+              </button>
+              <button
+                type="button"
+                className={styles.masterBtn}
+                disabled={masterBusy}
+                onClick={() => handleMasterPower(false)}
+                title="Turn off all online devices"
+              >
+                All Off
+              </button>
+            </div>
+          )}
+
           {(viewMode === 'devices' || viewMode === 'compact') && (
             <select
               value={sortMode}
@@ -515,6 +566,8 @@ function DashboardError({ message, onRetry }) {
 
 function CompactView({ devices, effectiveLatestVersion }) {
   const sendCommand = useDeviceStore(s => s.sendCommand)
+  const deviceEffects = useDeviceStore(s => s.deviceEffects)
+  const studioEffects = useStudioStore(s => s.effects)
   const [sortKey, setSortKey] = useState('name')
   const [sortAsc, setSortAsc] = useState(true)
 
@@ -525,6 +578,17 @@ function CompactView({ devices, effectiveLatestVersion }) {
       setSortKey(key)
       setSortAsc(true)
     }
+  }
+
+  const resolveEffectLabel = (d) => {
+    const fx = d.liveState?.seg?.[0]?.fx
+    if (fx === undefined || fx === null) return 'Solid'
+    const liveList = deviceEffects[d.id]
+    if (Array.isArray(liveList) && liveList[fx]) return liveList[fx]
+    if (d.liveState?.seg?.[0]?.fxName) return d.liveState.seg[0].fxName
+    const cat = studioEffects.find(e => e.id === fx)
+    if (cat?.name) return cat.name
+    return fx === 0 ? 'Solid' : `Effect ${fx}`
   }
 
   const sortedDevices = [...devices].sort((a, b) => {
@@ -559,28 +623,45 @@ function CompactView({ devices, effectiveLatestVersion }) {
   return (
     <div className={styles.compactContainer}>
       <div className={styles.compactHeaderRow}>
-        {renderHeader('name', 'Name', { flex: 1 })}
+        {renderHeader('name', 'Name', { flex: 1, minWidth: '140px' })}
         {renderHeader('ip', 'IP Address', { width: '130px' })}
-        {renderHeader('firmware', 'Firmware', { width: '120px' })}
-        {renderHeader('status', 'Status', { width: '90px' })}
-        {renderHeader('power', 'Power', { width: '60px' })}
-        {renderHeader('bri', 'Bri', { width: '60px', textAlign: 'right' })}
+        <div className={styles.compactHeaderCol} style={{ width: '130px', cursor: 'default' }}>Effect</div>
+        <div className={styles.compactHeaderCol} style={{ width: '48px', cursor: 'default' }}>Color</div>
+        {renderHeader('firmware', 'Firmware', { width: '110px' })}
+        {renderHeader('power', 'Power', { width: '58px' })}
+        {renderHeader('bri', 'Brightness', { width: '150px' })}
       </div>
       {sortedDevices.map(d => {
         const isOn = d.liveState?.on ?? false
         const briPct = wledBriToPct(d.liveState?.bri ?? 0)
         const isOutdated = isDeviceFirmwareOutdated(d, effectiveLatestVersion)
         const dFirmware = d.firmware_ver || d.liveState?.info?.ver
+        const domColor = extractDominantColor(d.liveState) || '#ff8844'
+        const fxLabel = resolveEffectLabel(d)
         return (
           <div key={d.id} className={styles.compactRow}>
-            <div className={styles.compactName} style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <div className={styles.compactName} style={{ flex: 1, minWidth: '140px', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <span className={styles.networkDot} style={{ backgroundColor: d.is_online ? 'var(--accent-emerald)' : 'var(--text-tertiary)', boxShadow: 'none' }} />
-              {d.name}
+              <span>{d.name}</span>
             </div>
             <div style={{ width: '130px', display: 'flex', alignItems: 'center' }}>
               <IpChip ip={d.ip_address} compact />
             </div>
-            <div style={{ width: '120px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <div style={{ width: '130px', display: 'flex', alignItems: 'center' }}>
+              <span className={styles.compactEffectPill} title={fxLabel}>{fxLabel}</span>
+            </div>
+            <div style={{ width: '48px', display: 'flex', alignItems: 'center' }}>
+              <input
+                type="color"
+                value={domColor}
+                disabled={!d.is_online}
+                className={styles.compactColorInput}
+                title={d.is_online ? 'Set solid color (overrides active effect)' : 'Device offline'}
+                aria-label={`Color for ${d.name}`}
+                onChange={(e) => sendCommand(d.id, buildSolidColorPayload(e.target.value, { existingSegments: d.liveState?.seg }))}
+              />
+            </div>
+            <div style={{ width: '110px', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <span style={{ fontVariantNumeric: 'tabular-nums', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
                 {dFirmware ? `v${String(dFirmware).replace(/^v/i, '')}` : '—'}
               </span>
@@ -588,19 +669,37 @@ function CompactView({ devices, effectiveLatestVersion }) {
                 <span className={styles.firmwareTag} title="Firmware update available">Update</span>
               )}
             </div>
-            <div style={{ width: '90px', color: d.is_online ? 'var(--text-primary)' : 'var(--text-tertiary)' }}>
-              {d.is_online ? 'Online' : 'Offline'}
-            </div>
-            <div style={{ width: '60px' }}>
+            <div style={{ width: '58px' }}>
               <Toggle 
                 id={`power-compact-${d.id}`}
                 checked={isOn}
                 disabled={!d.is_online}
-                onChange={(on) => sendCommand(d.id, { on, lor: 0 })}
+                onChange={(on) => {
+                  const bri = d.liveState?.bri ?? 0
+                  if (on && bri < 13) {
+                    sendCommand(d.id, { on: true, bri: 128, seg: [{ id: 0, bri: 128 }] })
+                  } else {
+                    sendCommand(d.id, { on })
+                  }
+                }}
               />
             </div>
-            <div style={{ width: '60px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
-              {briPct}%
+            <div className={styles.compactBriControl}>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={briPct}
+                disabled={!d.is_online}
+                className={styles.compactBriSlider}
+                aria-label={`Brightness for ${d.name}`}
+                onChange={(e) => {
+                  const pct = Number(e.target.value)
+                  const wledBri = pctToWledBri(pct)
+                  sendCommand(d.id, { bri: wledBri, on: pct > 0, seg: [{ id: 0, bri: wledBri }] })
+                }}
+              />
+              <span className={styles.compactBriPct}>{briPct}%</span>
             </div>
           </div>
         )

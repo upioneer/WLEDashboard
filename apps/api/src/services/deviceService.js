@@ -22,11 +22,41 @@ const stateCache = new Map()
 /** @type {Set<Function>} Subscribers notified on any state change */
 const subscribers = new Set()
 
+/** @type {Set<Function>} Preemption hooks invoked when an external command targets a device */
+const commandPreemptors = new Set()
+
 // ─── Public API ───────────────────────────────────────────────────────────────
 
 export function subscribe(fn) {
   subscribers.add(fn)
   return () => subscribers.delete(fn)
+}
+
+export function registerCommandPreemptor(fn) {
+  commandPreemptors.add(fn)
+  return () => commandPreemptors.delete(fn)
+}
+
+async function preemptActiveStreams(deviceId, skipSet) {
+  let preempted = false
+  for (const fn of commandPreemptors) {
+    try {
+      const res = await fn(deviceId, skipSet)
+      if (res) preempted = true
+    } catch {}
+  }
+  return preempted
+}
+
+function mergeWledState(existing = {}, patch = {}) {
+  const merged = { ...existing, ...patch }
+  if (Array.isArray(patch.seg) && Array.isArray(existing.seg) && existing.seg.length > 0) {
+    merged.seg = existing.seg.map((existingSeg, idx) => {
+      const patchSeg = patch.seg.find((s) => (s.id !== undefined ? s.id === (existingSeg.id ?? idx) : idx === 0))
+      return patchSeg ? { ...existingSeg, ...patchSeg } : existingSeg
+    })
+  }
+  return merged
 }
 
 function notify(deviceId, state) {
@@ -87,22 +117,35 @@ export function updateDevice(id, fields) {
     return updateDemoDevice(id, fields)
   }
 
+  const prev = getDevice(id)
   const db = getDb()
   const allowed = ['name', 'ip_address', 'sort_order', 'led_density', 'led_count', 'firmware_ver', 'spotify_sync_enabled', 'weather_sync_enabled']
   const sets = Object.keys(fields)
     .filter(k => allowed.includes(k))
     .map(k => `${k} = ?`)
-  if (!sets.length) return getDevice(id)
+  if (!sets.length) return prev
 
   sets.push('updated_at = datetime(\'now\')')
   db.prepare(`UPDATE devices SET ${sets.join(', ')} WHERE id = ?`)
     .run(...Object.keys(fields).filter(k => allowed.includes(k)).map(k => fields[k]), id)
-  return getDevice(id)
+  const updated = getDevice(id)
+
+  // Re-anchor polling and WebSocket immediately when a device's IP changes
+  if (updated && prev && fields.ip_address && fields.ip_address !== prev.ip_address) {
+    stopPolling(id)
+    disconnectWledWebSocket(id)
+    effectsCache.delete(id)
+    startPolling(updated)
+  }
+  return updated
 }
 
 export function deleteDevice(id) {
   stopPolling(id)
+  disconnectWledWebSocket(id)
+  preemptActiveStreams(id, new Set()).catch(() => {})
   stateCache.delete(id)
+  effectsCache.delete(id)
   getDb().prepare('DELETE FROM devices WHERE id = ?').run(id)
 }
 
@@ -291,15 +334,29 @@ function toPositiveInt(value) {
   return Number.isInteger(n) && n > 0 ? n : null
 }
 
-export async function sendDeviceCommand(device, payload) {
+export async function sendDeviceCommand(device, payload, options = {}) {
   const deviceId = typeof device === 'string' ? device : device?.id
+  const skipSet = new Set(Array.isArray(options?.skipPreempt) ? options.skipPreempt : [])
+  const preempted = deviceId ? await preemptActiveStreams(deviceId, skipSet) : false
+
   if (isDemoMode() || deviceId?.startsWith('demo-')) {
     const updated = applyDemoDeviceCommand(deviceId, payload)
     notify(deviceId, updated)
     return { ok: true, data: updated }
   }
 
-  const resolved = await resolvePayloadFxNames(device, payload)
+  // If this manual/external command preempted a live DDP stream (or the
+  // controller is currently in live mode), attach lor:1 so WLED yields
+  // immediately instead of waiting for DDP timeout.
+  const cached = stateCache.get(deviceId)
+  let effectivePayload = payload
+  if (!options?.allowLive && (preempted || cached?.live === true) && payload && typeof payload === 'object') {
+    if (payload.lor === undefined || payload.lor === 0) {
+      effectivePayload = { ...payload, lor: 1 }
+    }
+  }
+
+  const resolved = await resolvePayloadFxNames(device, effectivePayload)
   return enqueueCommand(deviceId, () => deliverCommand(device, deviceId, resolved))
 }
 
@@ -390,7 +447,7 @@ async function deliverCommand(device, deviceId, payload) {
   } catch {}
   if (wsSent) {
     const cached = stateCache.get(deviceId) || { on: true, bri: 255 }
-    const merged = { ...cached, ...payload, _ts: Date.now() }
+    const merged = { ...mergeWledState(cached, payload), _ts: Date.now() }
     stateCache.set(deviceId, merged)
     notify(deviceId, merged)
     await sleep(COMMAND_SETTLE_MS)

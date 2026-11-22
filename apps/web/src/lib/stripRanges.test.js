@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { endOf, lengthOf, deviceMax, clampMemberToMax, validateMemberRange, displayRange } from './stripRanges.js'
+import { endOf, lengthOf, deviceMax, clampMemberToMax, validateMemberRange, displayRange, reorderMembers } from './stripRanges.js'
 
 test('strip range helpers mirror the server bookend contract', async (t) => {
   await t.test('start/end convert to offset/length without drift', async () => {
@@ -32,6 +32,15 @@ test('strip range helpers mirror the server bookend contract', async (t) => {
     assert.deepEqual(displayRange({ offset: 0, length: 30, reverse: false }), { start: 0, end: 29 })
     assert.deepEqual(displayRange({ offset: 0, length: 30, reverse: true }), { start: 29, end: 0 })
     assert.deepEqual(displayRange({ offset: 90, length: 10, reverse: true }), { start: 99, end: 90 })
+  })
+
+  await t.test('reorderMembers moves rows by key', async () => {
+    const rows = [{ key: 'a' }, { key: 'b' }, { key: 'c' }]
+    assert.deepEqual(reorderMembers(rows, 'a', 'c').map((m) => m.key), ['b', 'c', 'a'])
+    assert.deepEqual(reorderMembers(rows, 'c', 'a').map((m) => m.key), ['c', 'a', 'b'])
+    assert.equal(reorderMembers(rows, 'b', 'b'), rows)
+    assert.equal(reorderMembers(rows, 'x', 'a'), rows)
+    assert.equal(reorderMembers(rows, 'a', 'x'), rows)
   })
 
   await t.test('validation reports shape errors before bookends', async () => {

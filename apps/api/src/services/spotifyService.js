@@ -174,7 +174,7 @@ async function processAlbumArt(imageUrl) {
 
     if (colors.length === 3) {
       lastExtractedColors = colors
-      const payload = { seg: [{ col: colors }] }
+      const payload = { pl: -1, seg: [{ id: 0, pal: 0, col: colors }] }
       
       const { devices, groups } = getEnabledTargets()
       

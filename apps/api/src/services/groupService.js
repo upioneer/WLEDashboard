@@ -168,7 +168,7 @@ export function resolveGroupDeviceIds(groupId, visited = new Set()) {
 /**
  * Sends a command payload to all devices in the target group concurrently.
  */
-export async function sendGroupCommand(groupId, payload) {
+export async function sendGroupCommand(groupId, payload, options = {}) {
   const deviceIds = resolveGroupDeviceIds(groupId)
   const allDevices = listDevices()
   const targetDevices = allDevices.filter(d => deviceIds.includes(d.id) && d.is_online === 1)
@@ -178,7 +178,7 @@ export async function sendGroupCommand(groupId, payload) {
   }
 
   const results = await Promise.all(
-    targetDevices.map(device => sendDeviceCommand(device, payload))
+    targetDevices.map(device => sendDeviceCommand(device, payload, options))
   )
 
   return {

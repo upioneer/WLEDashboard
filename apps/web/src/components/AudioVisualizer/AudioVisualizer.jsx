@@ -65,6 +65,20 @@ export function AudioVisualizer() {
     setIsListening(false)
   }
 
+  // Always release microphone tracks and AudioContext on unmount
+  useEffect(() => {
+    return () => {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach(t => t.stop())
+        streamRef.current = null
+      }
+      if (audioCtxRef.current) {
+        audioCtxRef.current.close().catch(() => {})
+        audioCtxRef.current = null
+      }
+    }
+  }, [])
+
   useEffect(() => {
     if (!isListening) return
 

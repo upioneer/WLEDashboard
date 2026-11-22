@@ -66,11 +66,12 @@ const CONTRIBUTORS = [
 const RESTORE_CATEGORIES = [
   { key: 'devices', label: 'Devices', hint: 'Controllers, IPs, and hardware details.', tables: ['devices'] },
   { key: 'groups', label: 'Groups', hint: 'Groups plus device and group memberships.', tables: ['groups', 'group_members', 'group_children'] },
+  { key: 'strips', label: 'Virtual Strips', hint: 'Multi-controller virtual strip chains and playback defaults.', tables: ['virtual_strips'] },
   { key: 'presets', label: 'Presets', hint: 'Saved device and group states.', tables: ['presets'] },
   { key: 'settings', label: 'Settings', hint: 'App settings, merged key by key.', tables: ['settings'] },
   { key: 'automations', label: 'Routines and automations', hint: 'Schedules, routines, and routine steps.', tables: ['schedules', 'routines', 'routine_steps'] },
   { key: 'spatial', label: 'Spatial layouts', hint: 'Dwellings, floors, rooms, and anchors.', tables: ['dwellings', 'floors', 'rooms', 'anchors'] },
-  { key: 'studio', label: 'Studio palettes and timelines', hint: 'Animations, palettes, matrices, and drawings.', tables: ['animations', 'palettes', 'matrices', 'matrix_drawings'] },
+  { key: 'studio', label: 'Studio palettes and timelines', hint: 'Animations, palettes, matrices, drawings, and 3D objects.', tables: ['animations', 'palettes', 'matrices', 'matrix_drawings', 'studio_objects'] },
 ]
 
 const ALL_RESTORE_CATEGORIES = RESTORE_CATEGORIES.map((c) => c.key)

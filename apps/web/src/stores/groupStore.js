@@ -1,6 +1,19 @@
 import { create } from 'zustand'
 import { groupsApi } from '../lib/api.js'
-import { useDeviceStore } from './deviceStore.js'
+import { mergeLiveState } from '../lib/commands.js'
+import { useDeviceStore, notifyExternalCommand } from './deviceStore.js'
+
+function collectGroupDeviceIds(groups, groupId, visited = new Set(), out = new Set()) {
+  if (visited.has(groupId)) return out
+  visited.add(groupId)
+  const group = groups.find(g => g.id === groupId)
+  if (!group) return out
+  for (const id of group.device_ids ?? []) out.add(id)
+  for (const childId of group.child_group_ids ?? []) {
+    collectGroupDeviceIds(groups, childId, visited, out)
+  }
+  return out
+}
 
 export const useGroupStore = create((set, get) => ({
   // ── State ───────────────────────────────────────────────────────────────────
@@ -65,17 +78,23 @@ export const useGroupStore = create((set, get) => ({
     }
   },
 
-  // Sends command to all devices in the group via API, plus optimistic patch in deviceStore
-  sendGroupCommand: async (groupId, payload) => {
-    const group = get().groups.find(g => g.id === groupId)
+  // Sends command to all devices in the group via API, plus deep-merged optimistic patch in deviceStore
+  sendGroupCommand: async (groupId, payload, options = {}) => {
+    const groups = get().groups
+    const group = groups.find(g => g.id === groupId)
     if (!group) return
 
-    // Optimistically update device states in deviceStore for member devices
+    const affectedIds = [...collectGroupDeviceIds(groups, groupId)]
+    if (!options?.fromStudio) {
+      notifyExternalCommand(affectedIds)
+    }
+
+    // Optimistically deep-merge device states in deviceStore for online member devices
     const deviceStore = useDeviceStore.getState()
-    group.device_ids.forEach(devId => {
+    affectedIds.forEach(devId => {
       const dev = deviceStore.devices.find(d => d.id === devId)
       if (dev && dev.is_online) {
-        deviceStore.patchLiveState(devId, { ...dev.liveState, ...payload })
+        deviceStore.patchLiveState(devId, mergeLiveState(dev.liveState, payload))
       }
     })
 

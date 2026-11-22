@@ -1,7 +1,8 @@
 import { getStrip, saveLastPlay, validatePattern, listStrips } from './stripService.js'
-import { getDevice, fetchDeviceState, sendDeviceCommand } from './deviceService.js'
+import { getDevice, fetchDeviceState, sendDeviceCommand, registerCommandPreemptor } from './deviceService.js'
 import { sendDdpRgbFrame } from './ddpService.js'
 import { renderStripFrame } from './stripPatterns.js'
+import { logEvent } from './loggerService.js'
 
 // Built-in effect approximating each streamed pattern. Written as the member
 // current state before streaming, so a dead dashboard yields living strips:
@@ -13,12 +14,51 @@ const PATTERN_FALLBACK_FX = {
   rainbow: 'Rainbow',
   gradient: 'Gradient',
   theater: 'Theater',
+  breathe: 'Breathe',
+  comet: 'Chase',
+  scanner: 'Scan',
+  sparkle: 'Sparkle',
+  fire: 'Fire 2012',
+  twinkle: 'Twinkle',
 }
 
 const TICK_MS = 33
 const PING_MS = 5000
 
 const players = new Map()
+const stripSubscribers = new Set()
+
+export function subscribeStrips(fn) {
+  stripSubscribers.add(fn)
+  return () => stripSubscribers.delete(fn)
+}
+
+function notifyStripUpdate(id, extra = {}) {
+  const status = getStripStatus(id)
+  const event = { stripId: id, playing: players.has(id), status, ...extra }
+  for (const fn of stripSubscribers) {
+    try { fn(event) } catch {}
+  }
+}
+
+// Command Arbiter integration: when an external manual command targets any
+// device belonging to a playing virtual strip, yield immediately without
+// restoring the stale pre-strip snapshot so the manual selection always wins.
+registerCommandPreemptor((deviceId, skipSet) => {
+  if (skipSet?.has('strip')) return false
+  let preempted = false
+  for (const [stripId, player] of [...players.entries()]) {
+    if (player.memberIds.has(deviceId)) {
+      clearInterval(player.timer)
+      clearInterval(player.pinger)
+      players.delete(stripId)
+      preempted = true
+      logEvent('info', 'strips', `Virtual strip "${player.stripName}" yielded to manual command on device`, { stripId, deviceId })
+      notifyStripUpdate(stripId, { preempted: true, reason: 'manual_command' })
+    }
+  }
+  return preempted
+})
 
 function toRestorePayload(state) {
   if (!state || typeof state !== 'object') return null
@@ -55,14 +95,15 @@ async function captureSnapshots(members) {
   return snaps
 }
 
-async function writeFallback(strip, pattern, params) {
+async function writeFallback(strip, pattern, params, skipPreempt = ['strip']) {
   const fxName = strip.fallback?.fxName || PATTERN_FALLBACK_FX[pattern] || 'Solid'
   const col = Array.isArray(params?.color1) ? [params.color1] : [[255, 255, 255]]
   await Promise.all(strip.members.map(async (m) => {
     const device = getDevice(m.device_id)
     if (!device) return
     try {
-      await sendDeviceCommand(device, { on: true, seg: [{ fx: 0, fxName, col }] })
+      // lor: 0 allows our upcoming DDP stream to take live priority on hardware
+      await sendDeviceCommand(device, { on: true, lor: 0, seg: [{ fx: 0, fxName, col }] }, { skipPreempt, allowLive: true })
     } catch {}
   }))
 }
@@ -71,31 +112,47 @@ function sliceFor(frame, start, length) {
   return frame.slice(start, start + length)
 }
 
-export async function playStrip(id, { pattern, params = {} } = {}, { tickMs = TICK_MS, pingMs = PING_MS } = {}) {
+export async function playStrip(id, { pattern, params = {} } = {}, { tickMs = TICK_MS, pingMs = PING_MS, skipPreempt = [] } = {}) {
   validatePattern(pattern)
   const strip = getStrip(id)
   if (!strip) throw new Error('Strip not found')
+  const internalSkip = ['strip', ...skipPreempt]
   const existing = players.get(id)
   if (existing) {
+    // Hot-swap pattern/params live: tick reads from `existing` dynamically
     existing.pattern = pattern
     existing.params = params
     saveLastPlay(id, { pattern, params })
-    await writeFallback(strip, pattern, params)
+    await writeFallback(strip, pattern, params, internalSkip)
+    notifyStripUpdate(id)
     return getStripStatus(id)
   }
   const snapshots = await captureSnapshots(strip.members)
-  await writeFallback(strip, pattern, params)
+  await writeFallback(strip, pattern, params, internalSkip)
   saveLastPlay(id, { pattern, params })
 
   const startedAt = Date.now()
   const health = new Map(strip.members.map((m) => [m.device_id, { ok: true, lastError: null }]))
+  const memberIds = new Set(strip.members.map((m) => m.device_id))
   let frames = 0
   let fps = 0
   let fpsWindowStart = Date.now()
 
+  const playerState = {
+    timer: null,
+    pinger: null,
+    pattern,
+    params,
+    health,
+    memberIds,
+    stripName: strip.name,
+    getFps: () => fps,
+    snapshots,
+  }
+
   const tick = () => {
     const elapsed = Date.now() - startedAt
-    const frame = renderStripFrame(pattern, strip.total_leds, params, elapsed)
+    const frame = renderStripFrame(playerState.pattern, strip.total_leds, playerState.params, elapsed)
     let start = 0
     for (const m of strip.members) {
       const h = health.get(m.device_id)
@@ -137,9 +194,12 @@ export async function playStrip(id, { pattern, params = {} } = {}, { tickMs = TI
   }, pingMs)
   timer.unref?.()
   pinger.unref?.()
+  playerState.timer = timer
+  playerState.pinger = pinger
+  players.set(id, playerState)
   tick()
 
-  players.set(id, { timer, pinger, pattern, params, health, getFps: () => fps, snapshots })
+  notifyStripUpdate(id)
   return getStripStatus(id)
 }
 
@@ -156,11 +216,17 @@ export async function stopStrip(id, { restore = true } = {}) {
       const device = getDevice(m.device_id)
       if (!snap || !device) return
       try {
-        await sendDeviceCommand(device, snap)
+        await sendDeviceCommand(device, { ...snap, lor: 1 }, { skipPreempt: ['strip'] })
       } catch {}
     }))
   }
+  notifyStripUpdate(id)
   return { playing: false }
+}
+
+export async function stopAllStrips({ restore = false } = {}) {
+  const ids = [...players.keys()]
+  await Promise.all(ids.map((id) => stopStrip(id, { restore })))
 }
 
 export function getStripStatus(id) {

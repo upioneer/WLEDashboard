@@ -1,15 +1,16 @@
 import { getDb } from '../db/database.js'
 
 // Current schema version identifier -- update this when new tables or columns are added.
-const BACKUP_SCHEMA_VERSION = '0.24.0'
+const BACKUP_SCHEMA_VERSION = '0.32.0'
 
 /**
  * Selective restore categories. Each category maps to the SQLite tables it owns.
- * Together they cover all 17 backup tables exactly once.
+ * Together they cover all 19 backup tables exactly once.
  */
 export const BACKUP_CATEGORIES = {
   devices:     { label: 'Devices', tables: ['devices'] },
   groups:      { label: 'Groups', tables: ['groups', 'group_members', 'group_children'] },
+  strips:      { label: 'Virtual Strips', tables: ['virtual_strips'] },
   presets:     { label: 'Presets', tables: ['presets'] },
   settings:    { label: 'Settings', tables: ['settings'] },
   automations: { label: 'Routines and automations', tables: ['schedules', 'routines', 'routine_steps'] },
@@ -24,7 +25,7 @@ const DELETE_ORDER = [
   'matrix_drawings', 'matrices', 'animations', 'palettes', 'studio_objects',
   'routine_steps', 'routines', 'schedules',
   'anchors', 'rooms', 'floors', 'dwellings',
-  'presets', 'group_children', 'group_members', 'groups', 'devices',
+  'virtual_strips', 'presets', 'group_children', 'group_members', 'groups', 'devices',
 ]
 
 function normalizeCategories(categories) {
@@ -120,6 +121,19 @@ export function validateBackupReferences(data, db, clearedTables) {
       warnings.push(`Matrix "${m.name ?? m.id}" kept with device unlinked: device missing from backup and database.`)
     }
   }
+  for (const vs of data.virtual_strips ?? []) {
+    if (!vs) continue
+    let members = []
+    try {
+      members = typeof vs.members_json === 'string' ? JSON.parse(vs.members_json) : (vs.members ?? [])
+    } catch {}
+    if (Array.isArray(members)) {
+      const missing = members.filter((m) => m?.device_id && !deviceIds.has(m.device_id))
+      if (missing.length > 0) {
+        warnings.push(`Virtual strip "${vs.name ?? vs.id}" references ${missing.length} missing device(s); re-link or restore devices before playback.`)
+      }
+    }
+  }
 
   return { skipped, warnings }
 }
@@ -131,24 +145,25 @@ export function validateBackupReferences(data, db, clearedTables) {
 export function exportConfig() {
   const db = getDb()
 
-  const devices        = db.prepare('SELECT * FROM devices').all()
-  const groups         = db.prepare('SELECT * FROM groups').all()
-  const group_members  = db.prepare('SELECT * FROM group_members').all()
-  const group_children = db.prepare('SELECT * FROM group_children').all()
-  const settings       = db.prepare('SELECT * FROM settings').all()
-  const presets        = db.prepare('SELECT * FROM presets').all()
-  const schedules      = db.prepare('SELECT * FROM schedules').all()
-  const routines       = db.prepare('SELECT * FROM routines').all()
-  const routine_steps  = db.prepare('SELECT * FROM routine_steps').all()
-  const dwellings      = db.prepare('SELECT * FROM dwellings').all()
-  const floors         = db.prepare('SELECT * FROM floors').all()
-  const rooms          = db.prepare('SELECT * FROM rooms').all()
-  const anchors        = db.prepare('SELECT * FROM anchors').all()
-  const animations     = db.prepare('SELECT * FROM animations').all()
-  const palettes       = db.prepare('SELECT * FROM palettes').all()
-  const matrices       = db.prepare('SELECT * FROM matrices').all()
+  const devices         = db.prepare('SELECT * FROM devices').all()
+  const groups          = db.prepare('SELECT * FROM groups').all()
+  const group_members   = db.prepare('SELECT * FROM group_members').all()
+  const group_children  = db.prepare('SELECT * FROM group_children').all()
+  const virtual_strips  = db.prepare('SELECT * FROM virtual_strips').all()
+  const settings        = db.prepare('SELECT * FROM settings').all()
+  const presets         = db.prepare('SELECT * FROM presets').all()
+  const schedules       = db.prepare('SELECT * FROM schedules').all()
+  const routines        = db.prepare('SELECT * FROM routines').all()
+  const routine_steps   = db.prepare('SELECT * FROM routine_steps').all()
+  const dwellings       = db.prepare('SELECT * FROM dwellings').all()
+  const floors          = db.prepare('SELECT * FROM floors').all()
+  const rooms           = db.prepare('SELECT * FROM rooms').all()
+  const anchors         = db.prepare('SELECT * FROM anchors').all()
+  const animations      = db.prepare('SELECT * FROM animations').all()
+  const palettes        = db.prepare('SELECT * FROM palettes').all()
+  const matrices        = db.prepare('SELECT * FROM matrices').all()
   const matrix_drawings = db.prepare('SELECT * FROM matrix_drawings').all()
-  const studio_objects = db.prepare('SELECT * FROM studio_objects').all()
+  const studio_objects  = db.prepare('SELECT * FROM studio_objects').all()
 
   return {
     schema_version: BACKUP_SCHEMA_VERSION,
@@ -158,6 +173,7 @@ export function exportConfig() {
       groups: groups.length,
       group_members: group_members.length,
       group_children: group_children.length,
+      virtual_strips: virtual_strips.length,
       settings: settings.length,
       presets: presets.length,
       schedules: schedules.length,
@@ -178,6 +194,7 @@ export function exportConfig() {
       groups,
       group_members,
       group_children,
+      virtual_strips,
       settings,
       presets,
       schedules,
@@ -215,30 +232,32 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
   const db = getDb()
 
   let {
-    devices        = [],
-    groups         = [],
-    group_members  = [],
-    group_children = [],
-    settings       = [],
-    presets        = [],
-    schedules      = [],
-    routines       = [],
-    routine_steps  = [],
-    dwellings      = [],
-    floors         = [],
-    rooms          = [],
-    anchors        = [],
-    animations     = [],
-    palettes       = [],
-    matrices       = [],
+    devices         = [],
+    groups          = [],
+    group_members   = [],
+    group_children  = [],
+    virtual_strips  = [],
+    settings        = [],
+    presets         = [],
+    schedules       = [],
+    routines        = [],
+    routine_steps   = [],
+    dwellings       = [],
+    floors          = [],
+    rooms           = [],
+    anchors         = [],
+    animations      = [],
+    palettes        = [],
+    matrices        = [],
     matrix_drawings = [],
-    studio_objects = [],
+    studio_objects  = [],
   } = configObj.data
 
   // Selective restore: ignore tables outside the chosen categories.
   // groups, group_members, and group_children share one category.
   if (!active.has('devices')) devices = []
   if (!active.has('groups')) { groups = []; group_members = []; group_children = [] }
+  if (!active.has('virtual_strips')) virtual_strips = []
   if (!active.has('settings')) settings = []
   if (!active.has('presets')) presets = []
   if (!active.has('schedules')) schedules = []
@@ -255,13 +274,14 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
   if (!active.has('studio_objects')) studio_objects = []
 
   const refData = {
-    devices, groups, group_members, group_children, settings, presets,
+    devices, groups, group_members, group_children, virtual_strips, settings, presets,
     schedules, routines, routine_steps, dwellings, floors, rooms, anchors,
     animations, palettes, matrices, matrix_drawings, studio_objects,
   }
   const { skipped, warnings } = validateBackupReferences(refData, db, clearedTables)
   devices = refData.devices; groups = refData.groups
   group_members = refData.group_members; group_children = refData.group_children
+  virtual_strips = refData.virtual_strips
   settings = refData.settings; presets = refData.presets
   schedules = refData.schedules; routines = refData.routines; routine_steps = refData.routine_steps
   dwellings = refData.dwellings; floors = refData.floors; rooms = refData.rooms; anchors = refData.anchors
@@ -351,6 +371,32 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
       childStmt.run({ parent_group_id: c.parent_group_id, child_group_id: c.child_group_id })
     }
 
+    // ── Virtual Strips ────────────────────────────────────────────────────────
+    const stripStmt = db.prepare(`
+      INSERT OR REPLACE INTO virtual_strips
+        (id, name, members_json, total_leds, fallback_json, last_play_json,
+         auto_resume, created_at, updated_at)
+      VALUES
+        (@id, @name, @members_json, @total_leds, @fallback_json, @last_play_json,
+         @auto_resume, COALESCE(@created_at, datetime('now')), COALESCE(@updated_at, datetime('now')))
+    `)
+    for (const vs of virtual_strips) {
+      if (!vs || !vs.id || !vs.name) continue
+      stripStmt.run({
+        id: vs.id,
+        name: vs.name,
+        members_json: typeof vs.members_json === 'string' ? vs.members_json : JSON.stringify(vs.members ?? []),
+        total_leds: vs.total_leds ?? 0,
+        fallback_json: typeof vs.fallback_json === 'string' ? vs.fallback_json : JSON.stringify(vs.fallback ?? {}),
+        last_play_json: vs.last_play_json != null
+          ? (typeof vs.last_play_json === 'string' ? vs.last_play_json : JSON.stringify(vs.last_play_json))
+          : (vs.last_play != null ? JSON.stringify(vs.last_play) : null),
+        auto_resume: vs.auto_resume ? 1 : 0,
+        created_at: vs.created_at ?? null,
+        updated_at: vs.updated_at ?? null,
+      })
+    }
+
     // ── Presets ───────────────────────────────────────────────────────────────
     const presetStmt = db.prepare(`
       INSERT OR REPLACE INTO presets (id, name, group_id, state_json, created_at)
@@ -381,11 +427,11 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
       INSERT OR REPLACE INTO schedules
         (id, name, is_enabled, trigger_type, trigger_config, trigger_value,
          action_type, action_config, target_type, target_id, payload_json,
-         enabled, last_run_at, created_at)
+         enabled, last_run_at, days_of_week, offset_minutes, created_at)
       VALUES
         (@id, @name, @is_enabled, @trigger_type, @trigger_config,
          @trigger_value, @action_type, @action_config, @target_type, @target_id,
-         @payload_json, @enabled, @last_run_at,
+         @payload_json, @enabled, @last_run_at, @days_of_week, @offset_minutes,
          COALESCE(@created_at, datetime('now')))
     `)
     for (const s of schedules) {
@@ -394,7 +440,7 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
         id: s.id,
         name: s.name,
         is_enabled: s.is_enabled ?? s.enabled ?? 1,
-        trigger_type: s.trigger_type ?? 'fixed_time',
+        trigger_type: s.trigger_type ?? 'time',
         trigger_config: typeof s.trigger_config === 'string' ? s.trigger_config : JSON.stringify(s.trigger_config ?? {}),
         trigger_value: s.trigger_value ?? '12:00',
         action_type: s.action_type ?? 'preset',
@@ -404,6 +450,10 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
         payload_json: typeof s.payload_json === 'string' ? s.payload_json : JSON.stringify(s.payload_json ?? {}),
         enabled: s.enabled ?? s.is_enabled ?? 1,
         last_run_at: s.last_run_at ?? null,
+        days_of_week: typeof s.days_of_week === 'string'
+          ? s.days_of_week
+          : JSON.stringify(Array.isArray(s.days_of_week) ? s.days_of_week : [0, 1, 2, 3, 4, 5, 6]),
+        offset_minutes: Number.isFinite(Number(s.offset_minutes)) ? Math.trunc(Number(s.offset_minutes)) : 0,
         created_at: s.created_at ?? null,
       })
     }
@@ -561,8 +611,8 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
 
     // ── Matrix ────────────────────────────────────────────────────────────────
     const matStmt = db.prepare(`
-      INSERT OR REPLACE INTO matrices (id, device_id, name, width, height, created_at)
-      VALUES (@id, @device_id, @name, @width, @height,
+      INSERT OR REPLACE INTO matrices (id, device_id, name, width, height, serpentine, created_at)
+      VALUES (@id, @device_id, @name, @width, @height, @serpentine,
               COALESCE(@created_at, datetime('now')))
     `)
     for (const m of matrices) {
@@ -573,13 +623,14 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
         name: m.name,
         width: m.width ?? 16,
         height: m.height ?? 16,
+        serpentine: m.serpentine ? 1 : 0,
         created_at: m.created_at ?? null,
       })
     }
 
     const drawStmt = db.prepare(`
-      INSERT OR REPLACE INTO matrix_drawings (id, name, width, height, pixels_json, created_at)
-      VALUES (@id, @name, @width, @height, @pixels_json, COALESCE(@created_at, datetime('now')))
+      INSERT OR REPLACE INTO matrix_drawings (id, name, width, height, pixels_json, kind, params_json, created_at)
+      VALUES (@id, @name, @width, @height, @pixels_json, @kind, @params_json, COALESCE(@created_at, datetime('now')))
     `)
     for (const d of matrix_drawings) {
       if (!d || !d.id || !d.name) continue
@@ -589,6 +640,10 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
         width: d.width ?? 16,
         height: d.height ?? 16,
         pixels_json: typeof d.pixels_json === 'string' ? d.pixels_json : JSON.stringify(d.pixels_json ?? []),
+        kind: d.kind ?? 'drawing',
+        params_json: d.params_json != null
+          ? (typeof d.params_json === 'string' ? d.params_json : JSON.stringify(d.params_json))
+          : null,
         created_at: d.created_at ?? null,
       })
     }
@@ -624,6 +679,7 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
     stats: {
       devices: devices.length,
       groups: groups.length,
+      virtual_strips: virtual_strips.length,
       presets: presets.length,
       schedules: schedules.length,
       routines: routines.length,

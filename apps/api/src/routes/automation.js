@@ -17,8 +17,10 @@ import {
 
 // ─── Validation Schemas ───────────────────────────────────────────────────────
 
-const TriggerTypeSchema = z.enum(['time', 'sunrise', 'sunset'])
-const TargetTypeSchema  = z.enum(['device', 'group', 'routine'])
+const TriggerTypeSchema   = z.enum(['time', 'sunrise', 'sunset', 'weather'])
+const TargetTypeSchema    = z.enum(['device', 'group', 'strip', 'routine', 'timeline'])
+const DaysOfWeekSchema    = z.array(z.number().int().min(0).max(6)).min(1).max(7)
+const OffsetMinutesSchema = z.number().int().min(-180).max(180)
 
 const CreateScheduleSchema = z.object({
   name: z.string().min(1).max(64).trim(),
@@ -28,6 +30,8 @@ const CreateScheduleSchema = z.object({
   target_id: z.string(),
   payload: z.record(z.unknown()).optional().default({}),
   enabled: z.boolean().optional().default(true),
+  days_of_week: DaysOfWeekSchema.optional().default([0, 1, 2, 3, 4, 5, 6]),
+  offset_minutes: OffsetMinutesSchema.optional().default(0),
 })
 
 const UpdateScheduleSchema = z.object({
@@ -38,10 +42,12 @@ const UpdateScheduleSchema = z.object({
   target_id: z.string().optional(),
   payload: z.record(z.unknown()).optional(),
   enabled: z.boolean().optional(),
+  days_of_week: DaysOfWeekSchema.optional(),
+  offset_minutes: OffsetMinutesSchema.optional(),
 })
 
 const RoutineStepSchema = z.object({
-  target_type: z.enum(['device', 'group']),
+  target_type: z.enum(['device', 'group', 'strip', 'timeline']),
   target_id: z.string(),
   payload: z.record(z.unknown()).optional().default({}),
   delay_ms: z.number().int().min(0).optional().default(0),

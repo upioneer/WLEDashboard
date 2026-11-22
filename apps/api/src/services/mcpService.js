@@ -69,7 +69,8 @@ export async function setDeviceStateTool({ deviceId, on, bri, colorHex }) {
     if (!rgb) {
       return errorText(`Invalid colorHex "${colorHex}". Use hex format, e.g. #FF0000 for red.`)
     }
-    payload.seg = [{ col: [rgb] }]
+    payload.pl = -1
+    payload.seg = [{ id: 0, fx: 0, fxName: 'Solid', pal: 0, col: [rgb] }]
   }
 
   const result = await sendDeviceCommand(device, payload)

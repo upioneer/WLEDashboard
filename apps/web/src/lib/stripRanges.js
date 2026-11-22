@@ -37,6 +37,18 @@ export function displayRange(member) {
   return { start: offset, end: offset + length - 1 }
 }
 
+// Reorder builder members by stable row key. Unknown ids or a no-op drop
+// return the list untouched.
+export function reorderMembers(members, activeKey, overKey) {
+  const from = members.findIndex((m) => m.key === activeKey)
+  const to = members.findIndex((m) => m.key === overKey)
+  if (from < 0 || to < 0 || from === to) return members
+  const next = members.slice()
+  const [moved] = next.splice(from, 1)
+  next.splice(to, 0, moved)
+  return next
+}
+
 // Validate one member against a known device max. Returns null when the range
 // is usable, otherwise a human readable reason. An unknown max (null) is not
 // an error here; the server rejects it with guidance to sync first.

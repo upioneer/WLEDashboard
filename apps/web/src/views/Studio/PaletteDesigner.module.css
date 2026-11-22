@@ -184,3 +184,81 @@
 }
 
 .miniGradientBar:hover { opacity: 0.85; }
+
+.applyRow {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.applyLabel {
+  font: var(--type-small);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.applySelect {
+  height: 34px;
+  padding: 0 var(--sp-3);
+  background-color: var(--surface-input);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-s);
+  font: var(--type-small);
+  color: var(--text-primary);
+}
+
+.applyBtn {
+  height: 34px;
+  padding: 0 var(--sp-4);
+  background-color: var(--accent-emerald);
+  color: #000;
+  border: none;
+  border-radius: var(--radius-s);
+  font: var(--type-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.applyBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.secondaryBtn {
+  height: 34px;
+  padding: 0 var(--sp-3);
+  background-color: var(--surface-overlay);
+  color: var(--text-primary);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-s);
+  font: var(--type-small);
+  cursor: pointer;
+}
+
+.applyHint {
+  font: var(--type-micro);
+  color: var(--text-tertiary);
+}
+
+.paletteActions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.miniApplyBtn {
+  font: var(--type-micro);
+  font-weight: 600;
+  color: var(--accent-emerald);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.miniApplyBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}

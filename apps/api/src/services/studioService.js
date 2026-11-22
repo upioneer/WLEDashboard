@@ -89,6 +89,15 @@ export function listAnimations() {
   }))
 }
 
+export function getAnimation(id) {
+  const r = getDb().prepare('SELECT * FROM animations WHERE id = ?').get(id)
+  if (!r) return null
+  return {
+    ...r,
+    timeline: JSON.parse(r.timeline_json || '[]'),
+  }
+}
+
 export function createAnimation({ name, timeline = [], duration_ms = 5000 }) {
   const db = getDb()
   const id = uuidv4()

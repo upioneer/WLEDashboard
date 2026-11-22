@@ -23,14 +23,30 @@ import {
   deleteObject,
 } from '../services/studioObjects.js'
 
+import {
+  playTimeline,
+  stopTimeline,
+  getTimelineStatus,
+} from '../services/timelinePlayer.js'
+
 const KeyframeSchema = z.object({
   time_ms: z.number().nonnegative(),
   bri: z.number().min(0).max(255).optional(),
   col: z.string().optional(),
   fx: z.number().optional(),
+  fxName: z.string().max(64).optional(),
   sx: z.number().min(0).max(255).optional(),
   ix: z.number().min(0).max(255).optional(),
   pal: z.number().optional(),
+  strip_id: z.string().optional(),
+  strip_pattern: z.string().optional(),
+  strip_params: z.record(z.unknown()).optional(),
+})
+
+const PlayTimelineSchema = z.object({
+  target_type: z.enum(['device', 'group', 'strip']),
+  target_id: z.string().min(1),
+  loop: z.boolean().optional().default(false),
 })
 
 const CreateAnimationSchema = z.object({
@@ -105,9 +121,33 @@ export async function studioRoutes(fastify) {
 
   // DELETE /api/studio/animations/:id
   fastify.delete('/studio/animations/:id', async (req, reply) => {
+    stopTimeline(req.params.id)
     const deleted = deleteAnimation(req.params.id)
     if (!deleted) return reply.code(404).send({ error: 'Animation not found' })
     return reply.code(204).send()
+  })
+
+  // GET /api/studio/animations/status
+  fastify.get('/studio/animations/status', async () => {
+    return getTimelineStatus()
+  })
+
+  // POST /api/studio/animations/:id/play
+  fastify.post('/studio/animations/:id/play', async (req, reply) => {
+    const parsed = PlayTimelineSchema.safeParse(req.body ?? {})
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() })
+    try {
+      return await playTimeline(req.params.id, parsed.data)
+    } catch (err) {
+      const code = err?.message?.includes('not found') ? 404 : 400
+      return reply.code(code).send({ error: err.message ?? 'Failed to play timeline' })
+    }
+  })
+
+  // POST /api/studio/animations/stop
+  fastify.post('/studio/animations/stop', async (req) => {
+    const filter = req.body?.target_id || req.body?.run_key || req.body?.animation_id || null
+    return stopTimeline(filter)
   })
 
   // GET /api/studio/palettes

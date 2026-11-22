@@ -303,3 +303,146 @@
   font: var(--type-micro);
   cursor: pointer;
 }
+
+.hardwareBar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.hwLabel {
+  font: var(--type-small);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.loopCheck {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: var(--type-small);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.hwPlayBtn {
+  height: 34px;
+  padding: 0 var(--sp-4);
+  background-color: var(--accent-emerald);
+  color: #000;
+  border: none;
+  border-radius: var(--radius-s);
+  font: var(--type-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hwPlayBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.hwStopBtn {
+  height: 34px;
+  padding: 0 var(--sp-4);
+  background-color: var(--accent-rose);
+  color: #fff;
+  border: none;
+  border-radius: var(--radius-s);
+  font: var(--type-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.liveBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  background: var(--accent-emerald-10);
+  border: 1px solid var(--accent-emerald);
+  color: var(--accent-emerald);
+  font: var(--type-micro);
+  font-weight: 600;
+}
+
+.keyframeNodeSelected {
+  border-color: var(--accent-amber);
+  transform: translateX(-50%) scale(1.18);
+  z-index: 6;
+}
+
+.kfEditorCard {
+  background: var(--surface-overlay);
+  border: 1px solid var(--accent-violet);
+  border-radius: var(--radius-m);
+  padding: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.kfEditorHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: var(--type-small);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.kfEditorGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--sp-3);
+}
+
+.kfField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font: var(--type-micro);
+  color: var(--text-secondary);
+}
+
+.kfField input,
+.kfField select {
+  height: 32px;
+  padding: 0 var(--sp-2);
+  background: var(--surface-input);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-s);
+  color: var(--text-primary);
+  font: var(--type-small);
+}
+
+.kfRowActions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.editKfBtn {
+  font: var(--type-micro);
+  font-weight: 600;
+  color: var(--accent-violet);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.saveAsBtn {
+  height: 38px;
+  padding: 0 var(--sp-4);
+  background: var(--surface-overlay);
+  color: var(--text-primary);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-s);
+  font: var(--type-small);
+  font-weight: 600;
+  cursor: pointer;
+}

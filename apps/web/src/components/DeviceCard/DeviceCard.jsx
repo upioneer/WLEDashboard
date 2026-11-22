@@ -1,16 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useSpringGroup } from '../../lib/spring.js'
 import { useDeviceStore } from '../../stores/deviceStore.js'
+import { useStudioStore } from '../../stores/studioStore.js'
 import { useUIStore } from '../../stores/uiStore.js'
 import { isDeviceFirmwareOutdated } from '../../lib/firmware.js'
 import {
   extractDominantColor,
   extractAllSegmentColors,
   hexToRgb,
+  wledColorToHex,
   wledBriToPct,
   pctToWledBri,
 } from '../../lib/colors.js'
+import { buildSolidColorPayload, buildEffectPayload } from '../../lib/commands.js'
 import { Toggle } from '../Toggle/Toggle.jsx'
 import { Slider } from '../Slider/Slider.jsx'
 import { ColorPickerCompact } from '../ColorPicker/ColorPickerCompact.jsx'
@@ -36,6 +39,9 @@ export function DeviceCard({ device, isManualSort, dragAttributes, dragListeners
   const updateDevice = useDeviceStore(s => s.updateDevice)
   const uploadFirmware = useDeviceStore(s => s.uploadFirmware)
   const latestFirmwareVersion = useDeviceStore(s => s.latestFirmwareVersion)
+  const deviceEffects = useDeviceStore(s => s.deviceEffects[device.id])
+  const fetchDeviceEffects = useDeviceStore(s => s.fetchDeviceEffects)
+  const studioEffects = useStudioStore(s => s.effects)
   const addToast     = useUIStore(s => s.addToast)
   const isDemoModeStore = useUIStore(s => s.demoMode)
   const isDemoMode   = isDemoModeStore || device.id?.startsWith('demo-')
@@ -49,6 +55,10 @@ export function DeviceCard({ device, isManualSort, dragAttributes, dragListeners
 
   const [editingChip, setEditingChip] = useState(null) // 'effect', 'led_count', 'led_density'
   const [chipEditVal, setChipEditVal] = useState('')
+  const [effectSearch, setEffectSearch] = useState('')
+  const [effectSpeed, setEffectSpeed] = useState(128)
+  const [effectIntensity, setEffectIntensity] = useState(128)
+  const [segmentsOpen, setSegmentsOpen] = useState(false)
 
   const liveState     = device.liveState ?? {}
   const isOnline      = device.is_online === 1
@@ -60,10 +70,29 @@ export function DeviceCard({ device, isManualSort, dragAttributes, dragListeners
   const briPct        = wledBriToPct(bri)
   const dominantColor = extractDominantColor(liveState)
   const segments      = extractAllSegmentColors(liveState)
+  const rawSegments   = Array.isArray(liveState.seg) ? liveState.seg : []
   const effectIndex   = liveState.seg?.[0]?.fx ?? null
-  const effectName    = liveState.info?.fxcount
-    ? (effectIndex !== null ? `Effect ${effectIndex}` : 'No effect')
-    : (effectIndex !== null ? `Effect ${effectIndex}` : 'Solid')
+  const effectName    = useMemo(() => {
+    if (effectIndex === null || effectIndex === undefined) return 'Solid'
+    if (Array.isArray(deviceEffects) && typeof deviceEffects[effectIndex] === 'string' && deviceEffects[effectIndex]) {
+      return deviceEffects[effectIndex]
+    }
+    if (typeof liveState.seg?.[0]?.fxName === 'string' && liveState.seg[0].fxName) {
+      return liveState.seg[0].fxName
+    }
+    const catMatch = studioEffects.find(e => e.id === effectIndex)
+    if (catMatch?.name) return catMatch.name
+    return effectIndex === 0 ? 'Solid' : `Effect ${effectIndex}`
+  }, [effectIndex, deviceEffects, liveState.seg, studioEffects])
+
+  const pickerEffects = useMemo(() => {
+    const base = Array.isArray(deviceEffects) && deviceEffects.length > 0
+      ? deviceEffects.map((name, id) => ({ id, name }))
+      : studioEffects.map(e => ({ id: e.id, name: e.name }))
+    const q = effectSearch.trim().toLowerCase()
+    if (!q) return base
+    return base.filter(e => e.name.toLowerCase().includes(q) || String(e.id).includes(q))
+  }, [deviceEffects, studioEffects, effectSearch])
 
   // Card hover spring
   const [cardVals, setCardVals] = useSpringGroup({ y: 0, shadowLevel: 0 }, 'responsive')
@@ -80,9 +109,9 @@ export function DeviceCard({ device, isManualSort, dragAttributes, dragListeners
   // Power
   const handlePowerToggle = useCallback((on) => {
     if (on && (bri <= 0 || bri < 13)) {
-      sendCommand(device.id, { on: true, bri: 128, lor: 0, seg: [{ id: 0, bri: 128 }] })
+      sendCommand(device.id, { on: true, bri: 128, seg: [{ id: 0, bri: 128 }] })
     } else {
-      sendCommand(device.id, { on, lor: 0 })
+      sendCommand(device.id, { on })
     }
   }, [device.id, bri, sendCommand])
 
@@ -104,7 +133,6 @@ export function DeviceCard({ device, isManualSort, dragAttributes, dragListeners
     sendCommand(device.id, {
       bri: wledBri,
       on: pct > 0,
-      lor: 0,
       seg: [{ id: 0, bri: wledBri }],
     })
   }, [device.id, sendCommand])
@@ -114,7 +142,6 @@ export function DeviceCard({ device, isManualSort, dragAttributes, dragListeners
     sendCommand(device.id, {
       bri: wledBri,
       on: pct > 0,
-      lor: 0,
       seg: [{ id: 0, bri: wledBri }],
     })
   }, DEBOUNCE_MS)
@@ -126,7 +153,7 @@ export function DeviceCard({ device, isManualSort, dragAttributes, dragListeners
     debouncedBrightness(pct)
   }, [debouncedBrightness])
 
-  // Color
+  // Color (manual override resets effect to Solid, clears palette & playlist)
   const [localColor, setLocalColor] = useState(dominantColor ?? '#ff8844')
 
   useEffect(() => {
@@ -135,14 +162,8 @@ export function DeviceCard({ device, isManualSort, dragAttributes, dragListeners
 
   const commitColor = useCallback((hex) => {
     if (!hex || hex.length < 7) return
-    const r = parseInt(hex.slice(1, 3), 16)
-    const g = parseInt(hex.slice(3, 5), 16)
-    const b = parseInt(hex.slice(5, 7), 16)
-    sendCommand(device.id, {
-      seg: [{ id: 0, col: [[r, g, b]] }],
-      lor: 0,
-    })
-  }, [device.id, sendCommand])
+    sendCommand(device.id, buildSolidColorPayload(hex, { existingSegments: liveState.seg }))
+  }, [device.id, liveState.seg, sendCommand])
 
   // Context menu
   const handleContextMenu = useCallback((e) => {
@@ -244,7 +265,41 @@ export function DeviceCard({ device, isManualSort, dragAttributes, dragListeners
   const startChipEdit = (chip, initialVal) => {
     if (!isOnline) return
     setEditingChip(chip)
-    setChipEditVal(initialVal)
+    setChipEditVal(String(initialVal ?? ''))
+    if (chip === 'effect') {
+      setEffectSearch('')
+      setEffectSpeed(liveState.seg?.[0]?.sx ?? 128)
+      setEffectIntensity(liveState.seg?.[0]?.ix ?? 128)
+      fetchDeviceEffects(device.id)
+    }
+  }
+
+  const handleApplyEffect = async (fxId, fxName) => {
+    try {
+      const payload = buildEffectPayload({
+        effectId: fxId,
+        effectName: fxName,
+        speed: effectSpeed,
+        intensity: effectIntensity,
+        paletteId: fxId === 0 ? 0 : (liveState.seg?.[0]?.pal ?? 0),
+        color: fxId === 0 ? localColor : null,
+        existingSegments: liveState.seg,
+      })
+      await sendCommand(device.id, payload)
+      addToast({ message: `Effect set to ${fxName || `Effect ${fxId}`}`, type: 'success' })
+    } catch (err) {
+      addToast({ message: `Failed to apply effect: ${err.message}`, type: 'error' })
+    }
+  }
+
+  const handleResetSolid = async () => {
+    try {
+      await sendCommand(device.id, buildSolidColorPayload(localColor, { existingSegments: liveState.seg }))
+      setEditingChip(null)
+      addToast({ message: `Reset "${device.name}" to Solid`, type: 'success' })
+    } catch (err) {
+      addToast({ message: `Failed to reset effect: ${err.message}`, type: 'error' })
+    }
   }
 
   const commitChipEdit = async (e) => {
@@ -252,7 +307,7 @@ export function DeviceCard({ device, isManualSort, dragAttributes, dragListeners
     const chip = editingChip
     setEditingChip(null)
     
-    if (!chipEditVal.trim()) return
+    if (!String(chipEditVal).trim()) return
     
     try {
       if (chip === 'led_count') {
@@ -261,12 +316,6 @@ export function DeviceCard({ device, isManualSort, dragAttributes, dragListeners
       } else if (chip === 'led_density') {
         await updateDevice(device.id, { led_density: parseInt(chipEditVal, 10) })
         addToast({ message: 'LED density updated', type: 'success' })
-      } else if (chip === 'effect') {
-        const fxIndex = parseInt(chipEditVal, 10)
-        if (!isNaN(fxIndex)) {
-          await sendCommand(device.id, { seg: [{ id: 0, fx: fxIndex }] })
-          addToast({ message: `Effect updated to ${fxIndex}`, type: 'success' })
-        }
       }
     } catch (err) {
       addToast({ message: `Failed to update ${chip}: ${err.message}`, type: 'error' })
@@ -630,6 +679,65 @@ export function DeviceCard({ device, isManualSort, dragAttributes, dragListeners
           )}
         </div>
 
+        {/* Per-Segment Controls (shown only on multi-segment strips) */}
+        {rawSegments.length > 1 && isOnline && (
+          <div className={styles.section}>
+            <button
+              type="button"
+              className={styles.segmentsToggle}
+              onClick={() => setSegmentsOpen(v => !v)}
+              aria-expanded={segmentsOpen}
+            >
+              <span>Segments ({rawSegments.length})</span>
+              <span>{segmentsOpen ? 'Hide' : 'Manage'}</span>
+            </button>
+            {segmentsOpen && (
+              <div className={styles.segmentsDrawer}>
+                {rawSegments.map((seg, idx) => {
+                  const segId = seg.id ?? idx
+                  const segOn = seg.on ?? isOn
+                  const segBriPct = wledBriToPct(seg.bri ?? 255)
+                  const segHex = Array.isArray(seg.col?.[0]) ? wledColorToHex(seg.col[0]) : localColor
+                  return (
+                    <div key={segId} className={styles.segmentItem}>
+                      <span className={styles.segmentLabel}>
+                        Seg {segId}
+                      </span>
+                      <input
+                        type="color"
+                        value={segHex}
+                        className={styles.segmentColorInput}
+                        title={`Set solid color for segment ${segId}`}
+                        aria-label={`Color for segment ${segId}`}
+                        onChange={(e) => sendCommand(device.id, buildSolidColorPayload(e.target.value, { segmentId: segId }))}
+                      />
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={segBriPct}
+                        className={styles.segmentBriSlider}
+                        aria-label={`Brightness for segment ${segId}`}
+                        onChange={(e) => {
+                          const wledBri = pctToWledBri(Number(e.target.value))
+                          sendCommand(device.id, { seg: [{ id: segId, bri: wledBri, on: wledBri > 0 }] })
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className={[styles.segmentPowerBtn, segOn && styles.segmentPowerBtnOn].filter(Boolean).join(' ')}
+                        onClick={() => sendCommand(device.id, { seg: [{ id: segId, on: !segOn }] })}
+                      >
+                        {segOn ? 'ON' : 'OFF'}
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Sliders: Brightness + Color */}
         <div className={styles.controls}>
           <div className={styles.sliderRow}>
@@ -793,37 +901,115 @@ export function DeviceCard({ device, isManualSort, dragAttributes, dragListeners
         document.body
       )}
 
-      {/* Quick Edit Chip Modal */}
+      {/* Quick Edit Chip Modal / Searchable Effect Picker */}
       {editingChip && createPortal(
         <div className={styles.chipModalOverlay} onClick={() => setEditingChip(null)}>
-          <div className={styles.chipModal} onClick={e => e.stopPropagation()}>
-            <h4>Edit {editingChip.replace('_', ' ')}</h4>
-            <form onSubmit={commitChipEdit} style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem' }}>
-              {editingChip === 'led_density' ? (
-                <select
-                  autoFocus
-                  className={styles.chipInput}
-                  value={chipEditVal}
-                  onChange={e => setChipEditVal(e.target.value)}
+          {editingChip === 'effect' ? (
+            <div className={styles.effectModal} onClick={e => e.stopPropagation()}>
+              <div className={styles.effectModalHeader}>
+                <h4>Effect Picker: {device.name}</h4>
+                <button
+                  type="button"
+                  className={styles.resetSolidBtn}
+                  onClick={handleResetSolid}
                 >
-                  <option value="30">30 LEDs/m</option>
-                  <option value="60">60 LEDs/m</option>
-                  <option value="96">96 LEDs/m</option>
-                  <option value="144">144 LEDs/m</option>
-                </select>
-              ) : (
-                <input
-                  type="number"
-                  autoFocus
-                  className={styles.chipInput}
-                  value={chipEditVal}
-                  onChange={e => setChipEditVal(e.target.value)}
-                  placeholder={editingChip === 'effect' ? 'Effect ID (0-117)' : ''}
-                />
-              )}
-              <button type="submit" className={styles.chipSaveBtn}>Save</button>
-            </form>
-          </div>
+                  Reset to Solid
+                </button>
+              </div>
+              <input
+                type="text"
+                autoFocus
+                className={styles.chipInput}
+                value={effectSearch}
+                onChange={e => setEffectSearch(e.target.value)}
+                placeholder="Search effects by name or ID..."
+                aria-label="Search effects"
+              />
+              <div className={styles.effectTuneRow}>
+                <label className={styles.effectTuneField}>
+                  <span>Speed ({Math.round((effectSpeed / 255) * 100)}%)</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={255}
+                    value={effectSpeed}
+                    onChange={e => {
+                      const sx = Number(e.target.value)
+                      setEffectSpeed(sx)
+                      sendCommand(device.id, { seg: [{ id: 0, sx }] })
+                    }}
+                  />
+                </label>
+                <label className={styles.effectTuneField}>
+                  <span>Intensity ({Math.round((effectIntensity / 255) * 100)}%)</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={255}
+                    value={effectIntensity}
+                    onChange={e => {
+                      const ix = Number(e.target.value)
+                      setEffectIntensity(ix)
+                      sendCommand(device.id, { seg: [{ id: 0, ix }] })
+                    }}
+                  />
+                </label>
+              </div>
+              <div className={styles.effectList} role="listbox" aria-label="WLED Effects">
+                {pickerEffects.map(fx => (
+                  <button
+                    key={fx.id}
+                    type="button"
+                    role="option"
+                    aria-selected={fx.id === effectIndex}
+                    className={[styles.effectRow, fx.id === effectIndex && styles.effectRowActive].filter(Boolean).join(' ')}
+                    onClick={() => handleApplyEffect(fx.id, fx.name)}
+                  >
+                    <span className={styles.effectIdTag}>#{fx.id}</span>
+                    <span>{fx.name}</span>
+                  </button>
+                ))}
+                {pickerEffects.length === 0 && (
+                  <div style={{ padding: '1rem', textAlign: 'center', color: 'var(--text-tertiary)', fontSize: '0.85rem' }}>
+                    No matching effects
+                  </div>
+                )}
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <button type="button" className={styles.chipSaveBtn} onClick={() => setEditingChip(null)}>
+                  Done
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className={styles.chipModal} onClick={e => e.stopPropagation()}>
+              <h4>Edit {editingChip.replace('_', ' ')}</h4>
+              <form onSubmit={commitChipEdit} style={{ display: 'flex', gap: '0.5rem', marginTop: '1rem' }}>
+                {editingChip === 'led_density' ? (
+                  <select
+                    autoFocus
+                    className={styles.chipInput}
+                    value={chipEditVal}
+                    onChange={e => setChipEditVal(e.target.value)}
+                  >
+                    <option value="30">30 LEDs/m</option>
+                    <option value="60">60 LEDs/m</option>
+                    <option value="96">96 LEDs/m</option>
+                    <option value="144">144 LEDs/m</option>
+                  </select>
+                ) : (
+                  <input
+                    type="number"
+                    autoFocus
+                    className={styles.chipInput}
+                    value={chipEditVal}
+                    onChange={e => setChipEditVal(e.target.value)}
+                  />
+                )}
+                <button type="submit" className={styles.chipSaveBtn}>Save</button>
+              </form>
+            </div>
+          )}
         </div>,
         document.body
       )}

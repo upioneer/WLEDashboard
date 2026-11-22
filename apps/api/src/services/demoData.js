@@ -550,27 +550,42 @@ export function applyDemoDeviceCommand(deviceId, payload) {
 
   if (payload.on != null) updated.on = Boolean(payload.on)
   if (payload.bri != null) updated.bri = Number(payload.bri)
+  if (payload.pl != null) updated.pl = Number(payload.pl)
+  if (payload.ps != null) updated.ps = Number(payload.ps)
 
-  // Segment patches
+  // Segment patches: merge by segment id (preserving untouched segments)
   if (Array.isArray(payload.seg)) {
-    const existingSegs = updated.seg || []
-    updated.seg = payload.seg.map((patch, idx) => {
-      const existing = existingSegs[idx] || {}
-      return {
-        ...existing,
-        ...patch,
-        col: patch.col || existing.col || [[255, 255, 255]],
+    const nextSegs = (updated.seg || []).map((s) => ({ ...s }))
+    for (let idx = 0; idx < payload.seg.length; idx++) {
+      const patch = payload.seg[idx]
+      if (!patch || typeof patch !== 'object') continue
+      const targetId = patch.id ?? idx
+      const matchIdx = nextSegs.findIndex((s, i) => (s.id ?? i) === targetId)
+      if (matchIdx !== -1) {
+        nextSegs[matchIdx] = {
+          ...nextSegs[matchIdx],
+          ...patch,
+          col: patch.col || nextSegs[matchIdx].col || [[255, 255, 255]],
+        }
+      } else {
+        nextSegs.push({
+          id: targetId,
+          ...patch,
+          col: patch.col || [[255, 255, 255]],
+        })
       }
-    })
+    }
+    updated.seg = nextSegs
   } else if (payload.col) {
     // Primary color shortcut
     if (!updated.seg || updated.seg.length === 0) {
       updated.seg = [{ id: 0, start: 0, stop: 72, col: [payload.col] }]
     } else {
-      updated.seg[0] = {
-        ...updated.seg[0],
-        col: [payload.col, updated.seg[0].col?.[1] || [0, 0, 0], [0, 0, 0]],
-      }
+      updated.seg = updated.seg.map((s, idx) =>
+        idx === 0
+          ? { ...s, col: [payload.col, s.col?.[1] || [0, 0, 0], [0, 0, 0]] }
+          : s
+      )
     }
   }
 

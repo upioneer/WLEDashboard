@@ -6,6 +6,7 @@ import { useGroupStore } from '../../stores/groupStore.js'
 import { useUIStore } from '../../stores/uiStore.js'
 import { Slider } from '../../components/Slider/Slider.jsx'
 import { sortedByName } from '../../lib/sort.js'
+import { hexToRgb } from '../../lib/colors.js'
 import { buildPreviewPayload } from '../../lib/commands.js'
 import { resolveTargetSlot } from '../../lib/targetSlots.js'
 import { effectNameById } from '../../lib/effects.js'
@@ -41,6 +42,7 @@ function ListIcon() {
 export function PresetBrowser() {
   const staticEffects     = useStudioStore(s => s.effects)
   const paletteCatalog    = useStudioStore(s => s.paletteCatalog)
+  const customPalettes    = useStudioStore(s => s.customPalettes)
   const selectedEffectId  = useStudioStore(s => s.selectedEffectId)
   const selectedPaletteId = useStudioStore(s => s.selectedPaletteId)
   const speed             = useStudioStore(s => s.speed)
@@ -84,6 +86,7 @@ export function PresetBrowser() {
 
   const [targetKind, setTargetKind] = useState('device')
   const [targetId, setTargetId] = useState('')
+  const [selectedCustomPaletteId, setSelectedCustomPaletteId] = useState('')
 
   // Device targets browse the controller live effect list (indices differ
   // per firmware); groups and unreachable devices use the static catalog.
@@ -123,14 +126,20 @@ export function PresetBrowser() {
     const id = overrides.id ?? targetId
     if (!id) return
     const effectId = overrides.effectId ?? selectedEffectId
-    const payload = buildPreviewPayload({
+    const customPalId = overrides.customPaletteId !== undefined ? overrides.customPaletteId : selectedCustomPaletteId
+    const customPal = customPalId ? customPalettes.find(p => p.id === customPalId) : null
+    const basePayload = buildPreviewPayload({
       effectId,
       effectName: effectNameById(effects, effectId),
       speed: overrides.speed ?? speed,
       intensity: overrides.intensity ?? intensity,
-      paletteId: overrides.paletteId ?? selectedPaletteId,
+      paletteId: customPal ? 5 : (overrides.paletteId ?? selectedPaletteId),
       color: overrides.color ?? previewColor,
     })
+    if (customPal && Array.isArray(customPal.colors) && customPal.colors.length > 0) {
+      basePayload.seg[0].col = customPal.colors.slice(0, 3).map(hexToRgb)
+    }
+    const payload = { ...basePayload, pl: -1 }
     if (kind === 'group') {
       const grp = groups.find(g => g.id === id)
       if (!grp) return
@@ -138,7 +147,7 @@ export function PresetBrowser() {
         captureSandboxDevice(devices.find(d => d.id === memberId))
       }
       try {
-        await sendGroupCommand(grp.id, payload)
+        await sendGroupCommand(grp.id, payload, { fromStudio: true })
       } catch {
         addToast({ message: `Group "${grp.name}" did not respond to the effect`, type: 'error' })
       }
@@ -147,7 +156,7 @@ export function PresetBrowser() {
     const dev = devices.find(d => d.id === id)
     if (!dev) return
     captureSandboxDevice(dev)
-    const res = await sendCommand(dev, payload)
+    const res = await sendCommand(dev, payload, { fromStudio: true })
     if (res.stale) return
     if (!res.ok) {
       addToast({ message: `"${dev.name}" did not respond to the effect`, type: 'error' })
@@ -224,13 +233,37 @@ export function PresetBrowser() {
           <div className={styles.selectCol}>
             <label className={styles.selectLabel}>WLED Palette</label>
             <select
-              value={selectedPaletteId}
-              onChange={e => { const id = Number(e.target.value); setPalette(id); applyPreview({ paletteId: id }) }}
+              value={selectedCustomPaletteId ? `custom:${selectedCustomPaletteId}` : String(selectedPaletteId)}
+              onChange={e => {
+                const val = e.target.value
+                if (val.startsWith('custom:')) {
+                  const cid = val.slice(7)
+                  const cp = customPalettes.find(p => p.id === cid)
+                  setSelectedCustomPaletteId(cid)
+                  setPalette(5)
+                  if (cp?.colors?.[0]) setPreviewColor(cp.colors[0])
+                  applyPreview({ customPaletteId: cid, paletteId: 5 })
+                } else {
+                  const id = Number(val)
+                  setSelectedCustomPaletteId('')
+                  setPalette(id)
+                  applyPreview({ customPaletteId: '', paletteId: id })
+                }
+              }}
               className={styles.paletteSelect}
             >
-              {sortedByName(paletteCatalog).map(p => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
+              {customPalettes.length > 0 && (
+                <optgroup label="Custom Palettes">
+                  {sortedByName(customPalettes).map(cp => (
+                    <option key={cp.id} value={`custom:${cp.id}`}>{cp.name}</option>
+                  ))}
+                </optgroup>
+              )}
+              <optgroup label="WLED Built-In Palettes">
+                {sortedByName(paletteCatalog).map(p => (
+                  <option key={p.id} value={String(p.id)}>{p.name}</option>
+                ))}
+              </optgroup>
             </select>
           </div>
 

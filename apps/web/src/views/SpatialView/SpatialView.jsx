@@ -9,6 +9,7 @@ import { SpatialCanvas } from './SpatialCanvas.jsx'
 import { Slider } from '../../components/Slider/Slider.jsx'
 import { Toggle } from '../../components/Toggle/Toggle.jsx'
 import { extractDominantColor, wledBriToPct, pctToWledBri } from '../../lib/colors.js'
+import { buildSolidColorPayload } from '../../lib/commands.js'
 import { sortedByName } from '../../lib/sort.js'
 import styles from './SpatialView.module.css'
 
@@ -463,18 +464,29 @@ export function SpatialView() {
                           <span className={[styles.statusDot, dev.is_online ? styles.dotOnline : styles.dotOffline].join(' ')} />
                           <span className={styles.devName}>{dev.name}</span>
                         </div>
-                        <Toggle
-                          id={`spatial-toggle-${dev.id}`}
-                          checked={isOn}
-                          onChange={on => {
-                            const currentBri = dev.liveState?.bri ?? 0
-                            if (on && (currentBri <= 0 || currentBri < 13)) {
-                              sendCommand(dev.id, { on: true, bri: 128, lor: 0, seg: [{ id: 0, bri: 128 }] })
-                            } else {
-                              sendCommand(dev.id, { on, lor: 0 })
-                            }
-                          }}
-                        />
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <input
+                            type="color"
+                            value={dominantColor || '#ff8844'}
+                            disabled={!dev.is_online}
+                            onChange={(e) => sendCommand(dev.id, buildSolidColorPayload(e.target.value, { existingSegments: dev.liveState?.seg }))}
+                            title="Set solid color (overrides active effect)"
+                            aria-label={`Color for ${dev.name}`}
+                            style={{ width: '22px', height: '22px', padding: 0, border: '1px solid var(--border-default)', borderRadius: '50%', background: 'transparent', cursor: 'pointer' }}
+                          />
+                          <Toggle
+                            id={`spatial-toggle-${dev.id}`}
+                            checked={isOn}
+                            onChange={on => {
+                              const currentBri = dev.liveState?.bri ?? 0
+                              if (on && (currentBri <= 0 || currentBri < 13)) {
+                                sendCommand(dev.id, { on: true, bri: 128, seg: [{ id: 0, bri: 128 }] })
+                              } else {
+                                sendCommand(dev.id, { on })
+                              }
+                            }}
+                          />
+                        </div>
                       </div>
 
                       <Slider
@@ -482,11 +494,11 @@ export function SpatialView() {
                         value={briPct}
                         onChange={pct => {
                           const wledBri = pctToWledBri(pct)
-                          sendCommand(dev.id, { bri: wledBri, on: pct > 0, lor: 0, seg: [{ id: 0, bri: wledBri }] })
+                          sendCommand(dev.id, { bri: wledBri, on: pct > 0, seg: [{ id: 0, bri: wledBri }] })
                         }}
                         onCommit={pct => {
                           const wledBri = pctToWledBri(pct)
-                          sendCommand(dev.id, { bri: wledBri, on: pct > 0, lor: 0, seg: [{ id: 0, bri: wledBri }] })
+                          sendCommand(dev.id, { bri: wledBri, on: pct > 0, seg: [{ id: 0, bri: wledBri }] })
                         }}
                         color={dominantColor}
                         label="Brightness"
@@ -998,7 +1010,7 @@ export function SpatialView() {
               
               {displayToMeters(editingAnchor.display_length, unitSystem) > Math.max(selectedRoom?.width || 4, selectedRoom?.depth || 4) && (
                 <div style={{ color: 'var(--accent-amber)', fontSize: '0.85rem', marginBottom: 'var(--sp-2)' }}>
-                  ⚠️ Warning: Light length exceeds room dimensions. Visually, the light will be strictly clamped to the room bounds. Please adjust length, shape, or room dimensions.
+                  Warning: Light length exceeds room dimensions. Visually, the light will be strictly clamped to the room bounds. Please adjust length, shape, or room dimensions.
                 </div>
               )}
 

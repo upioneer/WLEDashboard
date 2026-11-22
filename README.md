@@ -154,11 +154,35 @@ Pull the friendly name stored on each WLED controller into the dashboard with on
 
 ![Device Name Sync](project_details/changelog/v0.30.0/screenshots/settings-names.png)
 
-### Virtual Strips
+### Virtual Strips v2
 
-Chain controllers into continuous 1D runs where patterns travel from member to member over DDP. Ranges are hard bookended by firmware LED counts, the swap button reverses travel direction per member, and playback carries fallback snapshots with auto resume.
+Chain controllers into continuous 1D runs where 12 patterns travel smoothly from member to member over DDP. Reorder members with drag and drop grips, edit existing strips in place, hot swap colors and speed live while playing, toggle travel direction, and inspect stitched controller boundaries on an animated 1D preview bar.
 
-![Virtual Strips](project_details/changelog/v0.31.0/screenshots/strips-running.png)
+![Virtual Strips v2](project_details/changelog/v0.32.0/screenshots/virtual-strips-v2.png)
+
+### Dashboard Effect Picker & Multi Segment Controls
+
+Device cards now display resolved live WLED effect names instead of raw numeric IDs and open a searchable Effect Picker with Speed and Intensity sliders plus a one click Reset to Solid override. Multi segment strips reveal an expandable per segment control drawer, and any manual color pick cleanly preempts active Studio effects, playlists, or DDP streams.
+
+![Dashboard Searchable Effect Picker](project_details/changelog/v0.32.0/screenshots/dashboard-effect-picker.png)
+
+### Actionable Compact List & Master Power Controls
+
+Control an entire fleet at high density with Dashboard header All On and All Off master actions alongside an upgraded Compact List featuring inline color pickers, resolved effect pills, firmware update badges, power toggles, and live brightness sliders on every row.
+
+![Actionable Compact List and Master Controls](project_details/changelog/v0.32.0/screenshots/dashboard-compact-list.png)
+
+### Live Studio Timeline Playback
+
+Compose and edit keyframes inline and play Studio timelines directly to real devices, groups, or Virtual Strips with optional looping, pinned simulator synchronization, and real time WebSocket playback status.
+
+![Live Studio Timeline Playback](project_details/changelog/v0.32.0/screenshots/studio-timeline-live.png)
+
+### Richer Automations & Solar Offsets
+
+Build schedules and multi step routines targeting Solid Colors, named WLED Effects, WLED Preset IDs, Virtual Strips, or Studio Timelines. Configure Day of Week recurrence pills, Sunrise and Sunset minute offsets, Weather triggers, and Up and Down routine step reordering.
+
+![Richer Automations and Schedule Editor](project_details/changelog/v0.32.0/screenshots/automation-rich-schedules.png)
 
 
 ---

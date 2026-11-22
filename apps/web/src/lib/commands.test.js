@@ -8,6 +8,9 @@ import {
   fetchWithTimeout,
   snapshotToCommand,
   buildPreviewPayload,
+  buildSolidColorPayload,
+  buildEffectPayload,
+  mergeLiveState,
 } from './commands.js'
 
 test('command sequences detect stale responses per device', () => {
@@ -101,4 +104,50 @@ test('buildPreviewPayload tags the stable effect name when provided', () => {
   assert.equal(withName.seg[0].fxName, 'Candle')
   const withoutName = buildPreviewPayload({ effectId: 41 })
   assert.equal('fxName' in withoutName.seg[0], false)
+})
+
+test('buildSolidColorPayload overrides effect, palette, and playlist across single or multi-segment strips', () => {
+  assert.deepEqual(buildSolidColorPayload('#00ff88'), {
+    on: true,
+    pl: -1,
+    seg: [{ id: 0, fx: 0, fxName: 'Solid', pal: 0, col: [[0, 255, 136]] }],
+  })
+
+  const multi = buildSolidColorPayload('#ff0000', {
+    existingSegments: [{ id: 0 }, { id: 1 }],
+    brightness: 200,
+  })
+  assert.equal(multi.bri, 200)
+  assert.equal(multi.pl, -1)
+  assert.equal(multi.seg.length, 2)
+  assert.equal(multi.seg[1].id, 1)
+  assert.equal(multi.seg[1].fx, 0)
+  assert.equal(multi.seg[1].pal, 0)
+
+  const singleSeg = buildSolidColorPayload('#0000ff', { segmentId: 2 })
+  assert.deepEqual(singleSeg.seg, [{ id: 2, fx: 0, fxName: 'Solid', pal: 0, col: [[0, 0, 255]] }])
+})
+
+test('buildEffectPayload stops playlists and tags effect name', () => {
+  const payload = buildEffectPayload({ effectId: 9, effectName: 'Rainbow', speed: 180, intensity: 200, color: '#ff0000' })
+  assert.equal(payload.on, true)
+  assert.equal(payload.pl, -1)
+  assert.deepEqual(payload.seg[0], { id: 0, fx: 9, fxName: 'Rainbow', sx: 180, ix: 200, pal: 0, col: [[255, 0, 0]] })
+})
+
+test('mergeLiveState preserves untouched segments and untouched segment properties', () => {
+  const existing = {
+    on: true,
+    bri: 200,
+    seg: [
+      { id: 0, start: 0, stop: 30, fx: 9, sx: 128, col: [[255, 0, 0]] },
+      { id: 1, start: 30, stop: 60, fx: 0, sx: 100, col: [[0, 255, 0]] },
+    ],
+  }
+  const merged = mergeLiveState(existing, { seg: [{ id: 1, col: [[0, 0, 255]] }] })
+  assert.equal(merged.seg.length, 2)
+  assert.equal(merged.seg[0].fx, 9)
+  assert.deepEqual(merged.seg[0].col, [[255, 0, 0]])
+  assert.equal(merged.seg[1].start, 30)
+  assert.deepEqual(merged.seg[1].col, [[0, 0, 255]])
 })

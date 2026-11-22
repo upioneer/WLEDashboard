@@ -11,6 +11,7 @@ const ImportSchema = z.object({
     groups:          z.array(z.record(z.unknown())).optional(),
     group_members:   z.array(z.record(z.unknown())).optional(),
     group_children:  z.array(z.record(z.unknown())).optional(),
+    virtual_strips:  z.array(z.record(z.unknown())).optional(),
     settings:        z.array(z.record(z.unknown())).optional(),
     presets:         z.array(z.record(z.unknown())).optional(),
     schedules:       z.array(z.record(z.unknown())).optional(),

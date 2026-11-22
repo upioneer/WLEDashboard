@@ -1,6 +1,25 @@
 import { create } from 'zustand'
 import { devicesApi } from '../lib/api.js'
-import { nextCommandSeq, isStaleResponse } from '../lib/commands.js'
+import { nextCommandSeq, isStaleResponse, mergeLiveState } from '../lib/commands.js'
+
+const externalCommandListeners = new Set()
+
+/**
+ * Register a listener invoked whenever a manual (non-Studio) command targets
+ * one or more device IDs. Used by studioStore to evict overridden devices
+ * from the Studio sandbox without circular module imports.
+ */
+export function registerExternalCommandListener(fn) {
+  externalCommandListeners.add(fn)
+  return () => externalCommandListeners.delete(fn)
+}
+
+export function notifyExternalCommand(deviceIds) {
+  if (!Array.isArray(deviceIds) || deviceIds.length === 0) return
+  for (const fn of externalCommandListeners) {
+    try { fn(deviceIds) } catch {}
+  }
+}
 
 /**
  * Device store: source of truth for all registered WLED devices and their
@@ -14,6 +33,8 @@ export const useDeviceStore = create((set, get) => ({
   latestFirmwareVersion: null,
   latestReleaseInfo: null,
   isFetchingFirmware: false,
+  deviceEffects: {},    // deviceId -> string[]
+  fetchingEffects: {},  // deviceId -> boolean
 
   // ─── Actions ─────────────────────────────────────────────────────────────────
 
@@ -58,6 +79,30 @@ export const useDeviceStore = create((set, get) => ({
     } catch (err) {
       set({ loading: false, error: err.message })
     }
+  },
+
+  fetchDeviceEffects: async (deviceId, force = false) => {
+    if (!deviceId) return null
+    const existing = get().deviceEffects[deviceId]
+    if (!force && Array.isArray(existing) && existing.length > 0) return existing
+    if (get().fetchingEffects[deviceId]) return existing ?? null
+
+    set((s) => ({ fetchingEffects: { ...s.fetchingEffects, [deviceId]: true } }))
+    try {
+      const res = await devicesApi.effects(deviceId)
+      const list = Array.isArray(res) ? res : (Array.isArray(res?.effects) ? res.effects : null)
+      if (list) {
+        set((s) => ({
+          deviceEffects: { ...s.deviceEffects, [deviceId]: list },
+          fetchingEffects: { ...s.fetchingEffects, [deviceId]: false },
+        }))
+        return list
+      }
+    } catch {
+      // Offline or unreachable device — UI gracefully falls back to Studio catalog
+    }
+    set((s) => ({ fetchingEffects: { ...s.fetchingEffects, [deviceId]: false } }))
+    return existing ?? null
   },
 
   addDevice: async (data) => {
@@ -138,28 +183,19 @@ export const useDeviceStore = create((set, get) => ({
   // Optimistic command: update local state, fire API, rollback on failure.
   // Reports { ok, stale } so callers can toast honestly. Stale means a newer
   // command superseded this one and owns the user feedback.
-  sendCommand: async (deviceOrId, payload) => {
+  sendCommand: async (deviceOrId, payload, options = {}) => {
     const deviceId = typeof deviceOrId === 'object' && deviceOrId !== null ? deviceOrId.id : deviceOrId
     const device = get().devices.find(d => d.id === deviceId)
     if (!device) return { ok: false, stale: false }
 
-    const prevState = device.liveState
-
-    // Deep merge liveState including array segment preservation
-    const mergeLiveState = (existing = {}, patch = {}) => {
-      const merged = { ...existing, ...patch }
-      if (Array.isArray(patch.seg) && Array.isArray(existing.seg)) {
-        merged.seg = existing.seg.map((existingSeg, idx) => {
-          const patchSeg = patch.seg.find(s => (s.id !== undefined ? s.id === existingSeg.id : idx === 0))
-          return patchSeg ? { ...existingSeg, ...patchSeg } : existingSeg
-        })
-      }
-      return merged
+    if (!options?.fromStudio) {
+      notifyExternalCommand([deviceId])
     }
 
+    const prevState = device.liveState
     const seq = nextCommandSeq(deviceId)
 
-    // Optimistic: merge payload into liveState
+    // Optimistic: deep-merge payload into liveState
     set(s => ({
       devices: s.devices.map(d => d.id === deviceId
         ? { ...d, liveState: mergeLiveState(d.liveState, payload) }

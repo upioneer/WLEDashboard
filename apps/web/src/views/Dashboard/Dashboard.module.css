@@ -557,3 +557,88 @@
   color: var(--accent-amber);
   font-weight: 600;
 }
+
+/* ── Master Power Controls & Actionable Compact List ─────────── */
+.masterControls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background-color: var(--surface-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-m);
+  padding: 2px;
+  height: 32px;
+}
+
+.masterBtn {
+  height: 26px;
+  padding: 0 10px;
+  border: none;
+  border-radius: calc(var(--radius-m) - 2px);
+  background: transparent;
+  color: var(--text-secondary);
+  font: var(--type-micro);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms, color 120ms;
+  white-space: nowrap;
+}
+
+.masterBtn:hover:not(:disabled) {
+  background-color: var(--surface-overlay);
+  color: var(--text-primary);
+}
+
+.masterBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.compactColorInput {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border-default);
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.compactColorInput:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.compactEffectPill {
+  font: var(--type-micro);
+  color: var(--text-secondary);
+  background: var(--surface-overlay);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-s);
+  padding: 2px 8px;
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.compactBriControl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 150px;
+}
+
+.compactBriSlider {
+  flex: 1;
+  min-width: 72px;
+  accent-color: var(--accent-violet);
+}
+
+.compactBriPct {
+  min-width: 34px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}

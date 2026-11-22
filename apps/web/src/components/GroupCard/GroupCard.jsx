@@ -9,6 +9,7 @@ import { Slider } from '../Slider/Slider.jsx'
 import { ColorPickerCompact } from '../ColorPicker/ColorPickerCompact.jsx'
 import { ContextMenu } from '../ContextMenu/ContextMenu.jsx'
 import { hexToRgb, pctToWledBri, wledBriToPct } from '../../lib/colors.js'
+import { buildSolidColorPayload } from '../../lib/commands.js'
 import styles from './GroupCard.module.css'
 
 const DEBOUNCE_MS = 50
@@ -71,7 +72,6 @@ export function GroupCard({ group, onEdit }) {
     quietGroupCommand(group.id, {
       bri: wledBri,
       on: pct > 0,
-      lor: 0,
       seg: [{ id: 0, bri: wledBri }],
     })
   }, [group.id, quietGroupCommand])
@@ -81,7 +81,6 @@ export function GroupCard({ group, onEdit }) {
     quietGroupCommand(group.id, {
       bri: wledBri,
       on: pct > 0,
-      lor: 0,
       seg: [{ id: 0, bri: wledBri }],
     })
   }, DEBOUNCE_MS)
@@ -95,18 +94,9 @@ export function GroupCard({ group, onEdit }) {
   const [localColor, setLocalColor] = useState(group.color || '#8b5cf6')
 
   const commitColor = useCallback((hex) => {
-    const r = parseInt(hex.slice(1, 3), 16)
-    const g = parseInt(hex.slice(3, 5), 16)
-    const b = parseInt(hex.slice(5, 7), 16)
-    quietGroupCommand(group.id, { seg: [{ col: [[r, g, b]] }] })
+    if (!hex || hex.length < 7) return
+    quietGroupCommand(group.id, buildSolidColorPayload(hex))
   }, [group.id, quietGroupCommand])
-
-  const debouncedColor = useDebounce(commitColor, DEBOUNCE_MS)
-
-  const handleColorChange = useCallback((hex) => {
-    setLocalColor(hex)
-    debouncedColor(hex)
-  }, [debouncedColor])
 
   const handlePowerToggle = useCallback((on) => {
     quietGroupCommand(group.id, { on })
@@ -285,6 +275,7 @@ export function GroupCard({ group, onEdit }) {
           <Slider
             id={`group-bri-${group.id}`}
             value={localBri}
+            disabled={!isOnline}
             onChange={handleBriChange}
             onCommit={commitBrightness}
             color={group.color}
@@ -296,8 +287,9 @@ export function GroupCard({ group, onEdit }) {
         <div className={styles.section}>
           <p className={styles.sectionLabel}>Group Color</p>
           <ColorPickerCompact
-            value={localColor}
-            onChange={handleColorChange}
+            color={localColor}
+            disabled={!isOnline}
+            onChange={setLocalColor}
             onCommit={commitColor}
           />
         </div>

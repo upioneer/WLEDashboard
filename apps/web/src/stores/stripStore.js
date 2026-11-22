@@ -52,7 +52,10 @@ export const useStripStore = create((set, get) => ({
   playStrip: async (id, data) => {
     const status = await stripsApi.play(id, data)
     set(s => ({
-      strips: s.strips.map(st => st.id === id ? { ...st, playing: true } : st)
+      strips: s.strips.map(st => st.id === id
+        ? { ...st, playing: true, last_play: data }
+        : st
+      )
     }))
     return status
   },
@@ -63,5 +66,19 @@ export const useStripStore = create((set, get) => ({
       strips: s.strips.map(st => st.id === id ? { ...st, playing: false } : st)
     }))
     return status
+  },
+
+  applyStripUpdate: (event) => {
+    if (!event?.stripId) return
+    set(s => ({
+      strips: s.strips.map(st => {
+        if (st.id !== event.stripId) return st
+        return {
+          ...st,
+          playing: Boolean(event.playing),
+          ...(event.pattern ? { last_play: { pattern: event.pattern, params: event.params ?? {} } } : {}),
+        }
+      })
+    }))
   },
 }))

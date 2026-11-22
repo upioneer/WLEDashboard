@@ -30,7 +30,8 @@ import { mqttRoutes } from './routes/mqtt.js'
 import { audioRoutes } from './routes/audio.js'
 import { matrixRoutes } from './routes/matrix.js'
 import { stripRoutes } from './routes/strips.js'
-import { resumeAutoPlay } from './services/stripPlayer.js'
+import { resumeAutoPlay, subscribeStrips, stopAllStrips } from './services/stripPlayer.js'
+import { subscribeTimelines, getTimelineStatus, stopTimeline } from './services/timelinePlayer.js'
 import { mcpRoutes } from './routes/mcp.js'
 import { spotifyRoutes } from './routes/spotify.js'
 import { weatherRoutes } from './routes/weather.js'
@@ -141,6 +142,8 @@ fastify.get('/ws', { websocket: true }, (socket) => {
   const currentWeather = getCurrentWeatherState()
   socket.send(JSON.stringify({ type: 'weather_update', state: currentWeather }))
 
+  socket.send(JSON.stringify({ type: 'timeline_update', status: getTimelineStatus() }))
+
   const unsubscribeDevices = subscribe((deviceId, state) => {
     if (socket.readyState === socket.OPEN) {
       socket.send(JSON.stringify({ type: 'state_update', deviceId, state }))
@@ -159,11 +162,25 @@ fastify.get('/ws', { websocket: true }, (socket) => {
     }
   })
 
+  const unsubscribeStrips = subscribeStrips((event) => {
+    if (socket.readyState === socket.OPEN) {
+      socket.send(JSON.stringify({ type: 'strip_update', ...event }))
+    }
+  })
+
+  const unsubscribeTimelines = subscribeTimelines((status) => {
+    if (socket.readyState === socket.OPEN) {
+      socket.send(JSON.stringify({ type: 'timeline_update', status }))
+    }
+  })
+
   socket.on('close', () => {
     console.log('[ws] Client disconnected')
     unsubscribeDevices()
     unsubscribeSpotify()
     unsubscribeWeather()
+    unsubscribeStrips()
+    unsubscribeTimelines()
   })
 })
 
@@ -209,6 +226,8 @@ process.on('SIGINT', async () => {
   console.log('\n[server] Shutting down...')
   stopDiscovery()
   stopAutomationScheduler()
+  stopTimeline()
+  await stopAllStrips({ restore: false }).catch(() => {})
   await fastify.close()
   process.exit(0)
 })
@@ -216,6 +235,8 @@ process.on('SIGINT', async () => {
 process.on('SIGTERM', async () => {
   stopDiscovery()
   stopAutomationScheduler()
+  stopTimeline()
+  await stopAllStrips({ restore: false }).catch(() => {})
   await fastify.close()
   process.exit(0)
 })

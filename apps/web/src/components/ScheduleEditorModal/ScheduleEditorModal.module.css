@@ -18,7 +18,8 @@
 
 .modal {
   width: 100%;
-  max-width: 520px;
+  max-width: 580px;
+  max-height: 90dvh;
   background-color: var(--surface-raised);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-l);
@@ -68,6 +69,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-5);
+  overflow-y: auto;
 }
 
 .row {
@@ -230,4 +232,85 @@
 .saveSubmitBtn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+.daysRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.dayBtn {
+  height: 30px;
+  min-width: 40px;
+  padding: 0 8px;
+  border-radius: var(--radius-s);
+  border: 1px solid var(--border-default);
+  background: var(--surface-input);
+  color: var(--text-secondary);
+  font: var(--type-micro);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dayBtnActive {
+  background: var(--accent-violet-10);
+  border-color: var(--accent-violet);
+  color: var(--accent-violet);
+}
+
+.dayPresetRow {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.dayPresetBtn {
+  padding: 2px 8px;
+  border-radius: var(--radius-s);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-overlay);
+  color: var(--text-tertiary);
+  font: var(--type-micro);
+  cursor: pointer;
+}
+
+.dayPresetBtn:hover {
+  color: var(--text-primary);
+  border-color: var(--border-default);
+}
+
+.actionBox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  background-color: var(--surface-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-s);
+}
+
+.inlineGroup {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+
+.numInput {
+  width: 90px;
+  height: 38px;
+  padding: 0 var(--sp-2);
+  background-color: var(--surface-raised);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-s);
+  font: var(--type-body);
+  color: var(--text-primary);
+}
+
+.hintText {
+  font: var(--type-micro);
+  color: var(--text-tertiary);
+  font-weight: 400;
 }

@@ -198,15 +198,32 @@ function parseWledCommand(payload) {
   if (typeof payload.brightness === 'number') {
     cmd.bri = Math.round(payload.brightness)
   }
+  const hasEffect = typeof payload.effect === 'number' || (typeof payload.effect === 'string' && payload.effect.trim().length > 0)
   if (payload.color && typeof payload.color.r === 'number') {
-    cmd.seg = [{ col: [[payload.color.r, payload.color.g, payload.color.b]] }]
+    cmd.pl = -1
+    cmd.seg = [{
+      id: 0,
+      col: [[payload.color.r, payload.color.g, payload.color.b]],
+      pal: 0,
+      ...(!hasEffect ? { fx: 0, fxName: 'Solid' } : {}),
+    }]
   }
-  if (typeof payload.effect === 'number' || typeof payload.effect === 'string') {
-    const fx = typeof payload.effect === 'number' ? payload.effect : parseInt(payload.effect, 10)
-    if (!isNaN(fx)) {
-      cmd.seg = cmd.seg || [{}]
-      cmd.seg[0].fx = fx
+  if (hasEffect) {
+    cmd.pl = -1
+    cmd.seg = cmd.seg || [{ id: 0 }]
+    if (typeof payload.effect === 'number') {
+      cmd.seg[0].fx = payload.effect
+    } else {
+      const trimmed = payload.effect.trim()
+      const asNum = Number(trimmed)
+      if (Number.isInteger(asNum) && /^\d+$/.test(trimmed)) {
+        cmd.seg[0].fx = asNum
+      } else {
+        cmd.seg[0].fx = 0
+        cmd.seg[0].fxName = trimmed
+      }
     }
+    cmd.seg[0].pal = 0
   }
   return cmd
 }

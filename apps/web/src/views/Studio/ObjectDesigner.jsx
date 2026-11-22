@@ -8,6 +8,7 @@ import { studioApi } from '../../lib/api.js'
 import { Slider } from '../../components/Slider/Slider.jsx'
 import { Toggle } from '../../components/Toggle/Toggle.jsx'
 import { sortedByName, compareText } from '../../lib/sort.js'
+import { buildPreviewPayload } from '../../lib/commands.js'
 import styles from './ObjectDesigner.module.css'
 
 const SHAPE_LABELS = {
@@ -64,6 +65,7 @@ export function ObjectDesigner() {
   const captureSandboxDevice = useStudioStore(s => s.captureSandboxDevice)
   const sandboxCount = useStudioStore(s => Object.keys(s.sandbox).length)
   const restoreSandbox = useStudioStore(s => s.restoreSandbox)
+  const clearSandbox = useStudioStore(s => s.clearSandbox)
 
   const devices     = useDeviceStore(s => s.devices)
   const sendCommand = useDeviceStore(s => s.sendCommand)
@@ -206,10 +208,18 @@ export function ObjectDesigner() {
       return
     }
     captureSandboxDevice(dev)
-    const res = await sendCommand(dev, {
-      on: true,
-      seg: [{ fx: selectedEffectId, fxName: selectedEffectName, sx: speed, ix: intensity, pal: selectedPaletteId }],
-    })
+    const payload = {
+      ...buildPreviewPayload({
+        effectId: selectedEffectId,
+        effectName: selectedEffectName,
+        speed,
+        intensity,
+        paletteId: selectedPaletteId,
+        color: previewColor,
+      }),
+      pl: -1,
+    }
+    const res = await sendCommand(dev, payload, { fromStudio: true })
     if (res.stale) return
     if (res.ok) {
       addToast({ message: `Applied effect to ${dev.name}`, type: 'success' })
@@ -457,6 +467,18 @@ export function ObjectDesigner() {
                 <button type="button" className={styles.secondaryBtn} onClick={handlePushToDevice}>
                   Apply {effects.find(e => e.id === selectedEffectId)?.name ?? 'effect'}
                 </button>
+                {sandboxCount > 0 && (
+                  <button
+                    type="button"
+                    className={styles.primaryBtn}
+                    onClick={() => {
+                      clearSandbox()
+                      addToast({ message: 'Studio changes kept', type: 'success' })
+                    }}
+                  >
+                    Keep changes
+                  </button>
+                )}
                 <button
                   type="button"
                   className={styles.secondaryBtn}

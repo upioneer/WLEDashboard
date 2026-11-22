@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { useDeviceStore } from '../stores/deviceStore.js'
 import { useUIStore } from '../stores/uiStore.js'
+import { useStripStore } from '../stores/stripStore.js'
+import { useStudioStore } from '../stores/studioStore.js'
 
 function getWebSocketUrl() {
   if (typeof window === 'undefined') return ''
@@ -13,7 +15,8 @@ function getWebSocketUrl() {
 
 /**
  * Maintains a persistent WebSocket connection to the API.
- * Receives live state_update messages and patches the device store.
+ * Receives live state_update, strip_update, timeline_update, spotify_update,
+ * and weather_update messages and patches the relevant stores.
  * Reconnects automatically with exponential backoff.
  */
 export function useDeviceWebSocket() {
@@ -63,6 +66,10 @@ export function useDeviceWebSocket() {
               useUIStore.getState().setSpotifyState(msg.state)
             } else if (msg.type === 'weather_update') {
               useUIStore.getState().setWeatherState(msg.state)
+            } else if (msg.type === 'strip_update') {
+              useStripStore.getState().applyStripUpdate(msg)
+            } else if (msg.type === 'timeline_update') {
+              useStudioStore.getState().setTimelineStatus(msg.status ?? msg)
             }
           } catch {}
         }
@@ -96,4 +103,3 @@ export function useDeviceWebSocket() {
     }
   }, [patchLiveState])
 }
-
