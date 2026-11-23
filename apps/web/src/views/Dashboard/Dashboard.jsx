@@ -16,6 +16,8 @@ import {
 import { CSS } from '@dnd-kit/utilities'
 import { useDeviceStore } from '../../stores/deviceStore.js'
 import { useGroupStore } from '../../stores/groupStore.js'
+import { useStripStore } from '../../stores/stripStore.js'
+import { useAutomationStore } from '../../stores/automationStore.js'
 import { useStudioStore } from '../../stores/studioStore.js'
 import { useUIStore } from '../../stores/uiStore.js'
 import { useSpatialStore } from '../../stores/spatialStore.js'
@@ -24,6 +26,8 @@ import { GroupCard } from '../../components/GroupCard/GroupCard.jsx'
 import { SearchBar } from '../../components/SearchBar/SearchBar.jsx'
 import { IpChip } from '../../components/IpChip/IpChip.jsx'
 import { ReleaseNotesModal } from '../../components/ReleaseNotesModal/ReleaseNotesModal.jsx'
+import { BentoStripCard } from './BentoStripCard.jsx'
+import { BentoUtilityRow } from './BentoUtilityRow.jsx'
 import { extractDominantColor, blendColors, wledBriToPct, pctToWledBri } from '../../lib/colors.js'
 import { buildSolidColorPayload } from '../../lib/commands.js'
 import { isDeviceFirmwareOutdated, getEffectiveLatestVersion } from '../../lib/firmware.js'
@@ -40,7 +44,7 @@ function RefreshIcon() {
   )
 }
 
-function SortableCard({ device, disabled, room, animationDelay }) {
+function SortableCard({ device, disabled, room, isHero, onToggleHero, animationDelay }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
     useSortable({ id: device.id, disabled })
 
@@ -49,23 +53,28 @@ function SortableCard({ device, disabled, room, animationDelay }) {
     transition,
     zIndex: isDragging ? 1 : undefined,
     animationDelay,
-    position: 'relative'
+    position: 'relative',
   }
+
+  const wrapperClass = [
+    styles.cardWrapper,
+    isHero ? styles.span6 : styles.span4,
+  ].join(' ')
 
   if (isDragging) {
     return (
-      <div 
+      <div
         ref={setNodeRef}
-        style={{ 
-          ...style, 
-          border: '2px dashed var(--accent-violet)', 
-          borderRadius: 'var(--radius-l)', 
-          backgroundColor: 'var(--accent-violet-10)', 
+        style={{
+          ...style,
+          border: '2px dashed var(--border-strong)',
+          borderRadius: 'var(--radius-l)',
+          backgroundColor: 'rgba(255, 255, 255, 0.04)',
           height: '100%',
           minHeight: '300px',
-          opacity: 0.7
+          opacity: 0.7,
         }}
-        className={styles.cardWrapper}
+        className={wrapperClass}
       />
     )
   }
@@ -74,20 +83,26 @@ function SortableCard({ device, disabled, room, animationDelay }) {
     <div
       ref={setNodeRef}
       style={style}
-      className={styles.cardWrapper}
+      className={wrapperClass}
     >
-      <DeviceCard 
-        device={device} 
+      <DeviceCard
+        device={device}
         isManualSort={!disabled}
         dragAttributes={attributes}
         dragListeners={listeners}
         dragRef={setActivatorNodeRef}
+        isHero={isHero}
+        onToggleHero={onToggleHero}
+        roomLabel={sortModeRoomLabel(room, device)}
       />
-      {room && (
-        <div className={styles.roomTag}>{room}</div>
-      )}
     </div>
   )
+}
+
+function sortModeRoomLabel(room, device) {
+  const leds = device?.led_count ? `${device.led_count} LEDs` : null
+  if (room && leds) return `${room} • ${leds}`
+  return room || leds || null
 }
 
 // ─── Dashboard ────────────────────────────────────────────────────────────────
@@ -95,8 +110,13 @@ function SortableCard({ device, disabled, room, animationDelay }) {
 export function Dashboard() {
   const { devices, loading, error, fetchDevices, reorderDevices, sendCommand, latestFirmwareVersion, latestReleaseInfo, isFetchingFirmware, fetchLatestFirmware } = useDeviceStore()
   const { groups, fetchGroups } = useGroupStore()
+  const strips = useStripStore(s => s.strips)
+  const fetchStrips = useStripStore(s => s.fetchStrips)
+  const stopStrip = useStripStore(s => s.stopStrip)
+  const fetchAutomation = useAutomationStore(s => s.fetchAutomation)
   const studioEffects = useStudioStore(s => s.effects)
   const fetchStudioData = useStudioStore(s => s.fetchStudioData)
+  const stopTimeline = useStudioStore(s => s.stopTimeline)
   const { hierarchy, fetchHierarchy } = useSpatialStore()
   const setHeaderAccentColor = useUIStore(s => s.setHeaderAccentColor)
   const addToast = useUIStore(s => s.addToast)
@@ -106,6 +126,9 @@ export function Dashboard() {
   const setViewMode = useUIStore(s => s.setDashboardViewMode)
   const filter = useUIStore(s => s.dashboardFilter)
   const setFilter = useUIStore(s => s.setDashboardFilter)
+  const heroDeviceIds = useUIStore(s => s.heroDeviceIds)
+  const toggleHeroDevice = useUIStore(s => s.toggleHeroDevice)
+  const openCommandPalette = useUIStore(s => s.openCommandPalette)
 
   const [search, setSearch]         = useState('')
   const [localOrder, setLocalOrder] = useState([])
@@ -117,8 +140,10 @@ export function Dashboard() {
     fetchDevices()
     fetchGroups()
     fetchHierarchy()
+    fetchStrips()
+    fetchAutomation()
     if (studioEffects.length === 0) fetchStudioData()
-  }, [fetchDevices, fetchGroups, fetchHierarchy, studioEffects.length, fetchStudioData])
+  }, [fetchDevices, fetchGroups, fetchHierarchy, fetchStrips, fetchAutomation, studioEffects.length, fetchStudioData])
 
   // Keep local order in sync with store (e.g. after initial load or external add)
   useEffect(() => {
@@ -208,21 +233,26 @@ export function Dashboard() {
     if (onlineDevs.length === 0 || masterBusy) return
     setMasterBusy(true)
     try {
-      await Promise.allSettled(onlineDevs.map((d) => {
-        const bri = d.liveState?.bri ?? 0
-        if (turnOn && bri < 13) {
-          return sendCommand(d.id, { on: true, bri: 128, seg: [{ id: 0, bri: 128 }] })
-        }
-        return sendCommand(d.id, { on: turnOn })
-      }))
+      const stripStops = !turnOn ? strips.filter(s => s.playing) : []
+      await Promise.allSettled([
+        ...(!turnOn ? stripStops.map(s => stopStrip(s.id)) : []),
+        ...(!turnOn ? [stopTimeline().catch(() => {})] : []),
+        ...onlineDevs.map((d) => {
+          const bri = d.liveState?.bri ?? 0
+          if (turnOn && bri < 13) {
+            return sendCommand(d.id, { on: true, bri: 128, seg: [{ id: 0, bri: 128 }] })
+          }
+          return sendCommand(d.id, { on: turnOn })
+        }),
+      ])
       addToast({
-        message: `${turnOn ? 'Turned on' : 'Turned off'} ${onlineDevs.length} online ${onlineDevs.length === 1 ? 'device' : 'devices'}`,
+        message: `${turnOn ? 'Turned on' : 'Turned off'} ${onlineDevs.length} online ${onlineDevs.length === 1 ? 'device' : 'devices'}${stripStops.length ? ' & stopped active streams' : ''}`,
         type: 'success',
       })
     } finally {
       setMasterBusy(false)
     }
-  }, [devices, masterBusy, sendCommand, addToast])
+  }, [devices, masterBusy, strips, stopStrip, stopTimeline, sendCommand, addToast])
 
   // dnd-kit sensors
   const sensors = useSensors(
@@ -280,6 +310,23 @@ export function Dashboard() {
         </div>
 
         <div className={styles.headerRight}>
+          <button
+            type="button"
+            className={styles.cmdTrigger}
+            onClick={() => openCommandPalette('')}
+            title="Open Global Command & Search Palette (Ctrl+K)"
+            aria-label="Search devices, actions, and guides"
+          >
+            <span className={styles.cmdTriggerLeft}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              <span>Search devices, actions, docs...</span>
+            </span>
+            <span className={styles.cmdKbd}>Ctrl+K</span>
+          </button>
+
           {onlineCount > 0 && (
             <div className={styles.masterControls} role="group" aria-label="Master power controls">
               <button
@@ -429,34 +476,71 @@ export function Dashboard() {
               </div>
             </div>
           )}
-          <DndContext 
-            sensors={sensors} 
-            collisionDetection={closestCenter} 
-            onDragStart={handleDragStart}
-            onDragEnd={handleDragEnd}
-            onDragCancel={handleDragCancel}
-          >
-            <SortableContext items={filtered.map(d => d.id)} strategy={rectSortingStrategy}>
-              <section className={styles.grid} aria-label="Device list">
-                {filtered.map((device, i) => (
-                  <SortableCard 
-                    key={device.id} 
-                    device={device} 
-                    disabled={!isManualSort} 
-                    room={sortMode === 'room' ? deviceRoomMap[device.id] : null}
-                    animationDelay={`${i * 30}ms`}
+          {(() => {
+            const activeStrip = strips.find(s => s.playing) || strips[0] || null
+            const showStripHero = Boolean(activeStrip) && !search && (filter === 'all' || (filter === 'on' && activeStrip.playing))
+            const heroDevices = filtered.filter(d => d.is_online === 1 && heroDeviceIds.includes(d.id))
+            const compactDevices = filtered.filter(d => !(d.is_online === 1 && heroDeviceIds.includes(d.id)))
+            const orderedForBento = [...heroDevices, ...compactDevices]
+            const showUtilityRow = !search && (filter === 'all' || filter === 'online' || filter === 'on')
+
+            return (
+              <>
+                <DndContext
+                  sensors={sensors}
+                  collisionDetection={closestCenter}
+                  onDragStart={handleDragStart}
+                  onDragEnd={handleDragEnd}
+                  onDragCancel={handleDragCancel}
+                >
+                  <SortableContext items={orderedForBento.map(d => d.id)} strategy={rectSortingStrategy}>
+                    <section className={styles.bentoGrid} aria-label="Device list">
+                      {heroDevices.map((device, i) => (
+                        <SortableCard
+                          key={device.id}
+                          device={device}
+                          disabled={!isManualSort}
+                          room={deviceRoomMap[device.id] || null}
+                          isHero={true}
+                          onToggleHero={toggleHeroDevice}
+                          animationDelay={`${i * 25}ms`}
+                        />
+                      ))}
+
+                      {showStripHero && <BentoStripCard strip={activeStrip} />}
+
+                      {compactDevices.map((device, i) => (
+                        <SortableCard
+                          key={device.id}
+                          device={device}
+                          disabled={!isManualSort}
+                          room={deviceRoomMap[device.id] || null}
+                          isHero={false}
+                          onToggleHero={toggleHeroDevice}
+                          animationDelay={`${(heroDevices.length + i) * 25}ms`}
+                        />
+                      ))}
+                    </section>
+                  </SortableContext>
+                  <DragOverlay dropAnimation={null}>
+                    {activeDevice ? (
+                      <div style={{ transform: 'scale(1.02)', boxShadow: 'var(--shadow-4)', borderRadius: 'var(--radius-l)', cursor: 'grabbing' }}>
+                        <DeviceCard device={activeDevice} />
+                      </div>
+                    ) : null}
+                  </DragOverlay>
+                </DndContext>
+
+                {showUtilityRow && (
+                  <BentoUtilityRow
+                    devices={devices}
+                    outdatedCount={outdatedCount}
+                    onCount={onCount}
                   />
-                ))}
-              </section>
-            </SortableContext>
-            <DragOverlay dropAnimation={null}>
-              {activeDevice ? (
-                <div style={{ transform: 'scale(1.02)', boxShadow: 'var(--shadow-4)', borderRadius: 'var(--radius-l)', cursor: 'grabbing' }}>
-                  <DeviceCard device={activeDevice} />
-                </div>
-              ) : null}
-            </DragOverlay>
-          </DndContext>
+                )}
+              </>
+            )
+          })()}
         </>
       )}
 

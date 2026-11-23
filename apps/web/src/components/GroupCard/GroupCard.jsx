@@ -34,6 +34,7 @@ export function GroupCard({ group, onEdit }) {
   const removeGroup      = useGroupStore(s => s.removeGroup)
   const devices          = useDeviceStore(s => s.devices)
   const addToast         = useUIStore(s => s.addToast)
+  const cardColorAccents = useUIStore(s => s.cardColorAccents)
 
   const [contextMenu, setContextMenu] = useState(null)
   const [expanded, setExpanded]       = useState(false)
@@ -135,10 +136,10 @@ export function GroupCard({ group, onEdit }) {
   // Hover spring
   const [cardVals, setCardVals] = useSpringGroup({ y: 0, shadowLevel: 0 }, 'responsive')
 
-  // Flat hairline, matching DeviceCard: a lit group tints its 1px border with
-  // the group color instead of carrying a neon accent bar.
+  // Flat hairline, matching DeviceCard: corporate clean neutral by default;
+  // lit group tints its 1px border only when cardColorAccents is enabled.
   const borderTint = (() => {
-    if (!isAnyOn || !group.color) return undefined
+    if (!cardColorAccents || !isAnyOn || !group.color) return undefined
     const [r, g, b] = hexToRgb(group.color)
     return `rgba(${r}, ${g}, ${b}, 0.38)`
   })()
@@ -148,10 +149,10 @@ export function GroupCard({ group, onEdit }) {
       <article
         className={[styles.card, !isOnline && styles.cardOffline].filter(Boolean).join(' ')}
         style={{
-          transform: `translateY(${cardVals.y}px)`,
-          boxShadow: cardVals.shadowLevel > 0.5 ? 'var(--shadow-3)' : 'var(--shadow-2)',
+          transform: cardColorAccents ? `translateY(${cardVals.y}px)` : undefined,
+          boxShadow: cardColorAccents && cardVals.shadowLevel > 0.5 ? 'var(--shadow-3)' : 'var(--shadow-1)',
           borderColor: borderTint,
-          '--group-accent': group.color || 'var(--accent-violet)',
+          '--group-accent': cardColorAccents ? (group.color || 'var(--accent-violet)') : 'var(--text-secondary)',
         }}
         onMouseEnter={() => setCardVals({ y: -2, shadowLevel: 1 })}
         onMouseLeave={() => setCardVals({ y: 0, shadowLevel: 0 })}
@@ -289,6 +290,7 @@ export function GroupCard({ group, onEdit }) {
           <ColorPickerCompact
             color={localColor}
             disabled={!isOnline}
+            targetName={group.name}
             onChange={setLocalColor}
             onCommit={commitColor}
           />

@@ -36,9 +36,9 @@ Safely evaluate features, test multi-room configurations, and flash virtual firm
 
 ### Dashboard
 
-Control all your WLED devices with real time power toggles, flat hairline cards tinted by live color, live LED preview bars, brightness sliders, color wheel pickers, hardware and action chips, and live telemetry headers. Unreachable devices render uniform marching ants with crisp names.
+Orchestrate your WLED fleet from a 12 column Bento Live Stage designed for clarity and operational scale. Promote priority controllers to 2x Hero panels, monitor a live stitched Virtual Strip stream alongside Fleet Telemetry and synchronized Groups, inspect recessed optical LED diffuser bars, and manage controllers on clean neutral surfaces with blurred Unreachable states.
 
-![WLEDashboard Main Dashboard](project_details/changelog/v0.31.0/screenshots/dashboard-hairline.png)
+![WLEDashboard Main Dashboard](project_details/changelog/v1.0.0/screenshots/bento-dashboard-corporate.png)
 
 ### Group Management
 
@@ -184,6 +184,23 @@ Build schedules and multi step routines targeting Solid Colors, named WLED Effec
 
 ![Richer Automations and Schedule Editor](project_details/changelog/v0.32.0/screenshots/automation-rich-schedules.png)
 
+### Global Command & Knowledgebase Palette
+
+Press Ctrl+K anywhere in the application to jump directly to devices, toggle Virtual Strips, play Studio timelines, navigate routes, or query all 11 built in Knowledgebase guides. Operational commands always rank above documentation matches, and the modal toggle lets you include or exclude documentation results live.
+
+![Global Command and Knowledgebase Palette](project_details/changelog/v1.0.0/screenshots/command-palette-ctrl-k.png)
+
+### Editable Quick Color Palette & Recent Custom Colors
+
+Keep device cards uncluttered with 6 customizable quick select swatches plus a single compact trigger opening a floating palette editor. Apply exact hex values, reuse up to 5 shared Recent Custom Colors across other cards, customize any global swatch slot, or reset back to defaults in one click.
+
+![Editable Quick Color Palette and Recent Custom Colors](project_details/changelog/v1.0.0/screenshots/color-palette-popover.png)
+
+### Corporate Clean Appearance & Command Settings
+
+Switch between a restrained neutral corporate workspace or opt in live color perimeter rings and ambient card gradients inside Settings. Configure optical pixel strip animations, edit or reset the shared 6 slot card color palette, set IP chip click actions, and control Knowledgebase indexing for global search.
+
+![Corporate Clean Appearance and Command Settings](project_details/changelog/v1.0.0/screenshots/settings-appearance-command.png)
 
 ---
 

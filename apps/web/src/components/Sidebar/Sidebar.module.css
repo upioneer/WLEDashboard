@@ -73,6 +73,56 @@
 }
 
 /* ── Nav ────────────────────────────────────────────────────── */
+.cmdBtnWrap {
+  padding: 0 var(--sp-3) var(--sp-2);
+}
+
+.cmdBtn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  width: 100%;
+  height: 34px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--radius-s);
+  border: 1px solid var(--border-default);
+  background-color: var(--surface-input);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+.cmdBtn:hover {
+  border-color: var(--border-strong);
+  background-color: var(--surface-raised);
+  color: var(--text-primary);
+}
+
+.sidebar.collapsed .cmdBtn {
+  justify-content: center;
+  padding: 0;
+}
+
+.cmdBtnLeft {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.cmdKbd {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background-color: var(--surface-void);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-tertiary);
+}
+
 .nav {
   flex: 1;
   padding: var(--sp-2) var(--sp-3);
@@ -83,44 +133,47 @@
 .nav ul {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-1);
+  gap: 2px;
 }
 
 .navItem {
   display: flex;
   align-items: center;
   gap: var(--sp-3);
-  height: 40px;
+  height: 38px;
   padding: 0 var(--sp-3);
-  border-radius: var(--radius-m);
+  border-radius: var(--radius-s);
+  border: 1px solid transparent;
   color: var(--text-secondary);
   transition:
     background-color 140ms var(--ease-out-expo),
+    border-color 140ms var(--ease-out-expo),
     color 140ms var(--ease-out-expo);
   white-space: nowrap;
   position: relative;
 }
 
 .navItem:hover {
-  background-color: var(--surface-raised);
+  background-color: rgba(255, 255, 255, 0.04);
   color: var(--text-primary);
 }
 
 .navItem.active {
-  background-color: var(--accent-violet-10);
-  color: var(--accent-violet);
+  background-color: rgba(255, 255, 255, 0.065);
+  border-color: var(--border-default);
+  color: var(--text-primary);
+  font-weight: 600;
 }
 
 .navItem.active::before {
   content: '';
   position: absolute;
-  left: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 3px;
-  height: 20px;
-  background-color: var(--accent-violet);
-  border-radius: 0 var(--radius-full) var(--radius-full) 0;
+  left: -1px;
+  top: 6px;
+  bottom: 6px;
+  width: 2.5px;
+  background-color: var(--accent-cyan);
+  border-radius: 2px;
 }
 
 .navIcon {

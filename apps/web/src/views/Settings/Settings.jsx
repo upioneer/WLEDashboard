@@ -4,9 +4,11 @@ import { settingsApi, mqttApi, spotifyApi, weatherApi, configApi, systemApi, dev
 import { TIME_ZONES, TIME_CHIP_STYLES } from '../../components/ClockChip/ClockChip.jsx'
 import { useUIStore } from '../../stores/uiStore.js'
 import { LocationMapPicker } from '../../components/LocationMapPicker/LocationMapPicker.jsx'
+import { Toggle } from '../../components/Toggle/Toggle.jsx'
 import { useUpdateCheck } from '../../hooks/useUpdateCheck.js'
 import { copyToClipboard } from '../../lib/clipboard.js'
 import { BACKGROUND_PATTERNS, BACKGROUND_MODES } from '../../lib/background.js'
+import { isDefaultQuickPalette } from '../../lib/colorPalette.js'
 import { checkGeolocationSupport, describeGeoError } from '../../lib/geolocation.js'
 import { sortedByName } from '../../lib/sort.js'
 import styles from './Settings.module.css'
@@ -86,6 +88,15 @@ export function Settings() {
   const demoMode = useUIStore(s => s.demoMode)
   const setDemoMode = useUIStore(s => s.setDemoMode)
   const setClockSettings = useUIStore(s => s.setClockSettings)
+  const cardColorAccents = useUIStore(s => s.cardColorAccents)
+  const setCardColorAccents = useUIStore(s => s.setCardColorAccents)
+  const showLiveCanvases = useUIStore(s => s.showLiveCanvases)
+  const setShowLiveCanvases = useUIStore(s => s.setShowLiveCanvases)
+  const commandPaletteIncludeKb = useUIStore(s => s.commandPaletteIncludeKb)
+  const setCommandPaletteIncludeKb = useUIStore(s => s.setCommandPaletteIncludeKb)
+  const quickColorPalette = useUIStore(s => s.quickColorPalette)
+  const setQuickColorSlot = useUIStore(s => s.setQuickColorSlot)
+  const resetQuickColorPalette = useUIStore(s => s.resetQuickColorPalette)
   const background = useUIStore(s => s.background)
   const setBackground = useUIStore(s => s.setBackground)
   const devices = useDeviceStore(s => s.devices)
@@ -830,6 +841,95 @@ export function Settings() {
                   Enable Demo Mode
                 </button>
               )}
+            </SettingField>
+          </div>
+        </section>
+
+        {/* Appearance & Command Palette */}
+        <section className={styles.section} aria-labelledby="appearance-heading">
+          <h2 id="appearance-heading" className={styles.sectionTitle}>Appearance &amp; Command Palette</h2>
+          <p className={styles.sectionDesc}>
+            Configure workspace surface styling, live optical strip canvases, shared card swatches, and global Ctrl+K search scope.
+          </p>
+          <div className={styles.fields}>
+            <SettingField
+              label="Card Background Gradient & Color Perimeter Ring"
+              hint="Off by default for a clean, neutral corporate surface. Enable to tint card backgrounds and perimeter borders with active device colors."
+              id="card_color_accents"
+            >
+              <Toggle
+                id="card_color_accents"
+                checked={cardColorAccents}
+                onChange={(val) => {
+                  setCardColorAccents(val)
+                  addToast({
+                    message: val ? 'Enabled card ambient gradient & color perimeter ring' : 'Corporate Clean mode enabled: neutral card surfaces & borders',
+                    type: 'info',
+                    duration: 2200,
+                  })
+                }}
+              />
+            </SettingField>
+
+            <SettingField
+              label="Show Live Pixel Canvases on Cards"
+              hint="Animates recessed optical LED bars in real time (pauses automatically when Reduced Motion is active)."
+              id="show_live_canvases"
+            >
+              <Toggle
+                id="show_live_canvases"
+                checked={showLiveCanvases}
+                onChange={(val) => setShowLiveCanvases(val)}
+              />
+            </SettingField>
+
+            <SettingField
+              label="Quick Card Color Palette (6 Predefined Slots)"
+              hint="Click any slot to customize across every card, or reset back to the factory 6 swatches."
+              id="quick_color_palette"
+            >
+              <div className={styles.paletteControlRow}>
+                <div className={styles.paletteSwatches}>
+                  {quickColorPalette.map((slotHex, idx) => (
+                    <label
+                      key={idx}
+                      className={styles.paletteSlot}
+                      style={{ backgroundColor: slotHex }}
+                      title={`Edit slot ${idx + 1} (${slotHex.toUpperCase()})`}
+                    >
+                      <input
+                        type="color"
+                        value={slotHex}
+                        onChange={(e) => setQuickColorSlot(idx, e.target.value)}
+                        aria-label={`Customize quick palette slot ${idx + 1}`}
+                      />
+                    </label>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className={styles.resetPaletteBtn}
+                  disabled={isDefaultQuickPalette(quickColorPalette)}
+                  onClick={() => {
+                    resetQuickColorPalette()
+                    addToast({ message: 'Quick card color palette reset to defaults', type: 'info', duration: 2200 })
+                  }}
+                >
+                  Reset Color Palette
+                </button>
+              </div>
+            </SettingField>
+
+            <SettingField
+              label="Include Knowledgebase (Guides & Docs) in Ctrl+K Search"
+              hint="Shows matching Guides & Docs under a dedicated DOCS section below hardware controls. Use '?' prefix in Ctrl+K to query docs anytime."
+              id="cmd_include_kb"
+            >
+              <Toggle
+                id="cmd_include_kb"
+                checked={commandPaletteIncludeKb}
+                onChange={(val) => setCommandPaletteIncludeKb(val)}
+              />
             </SettingField>
           </div>
         </section>

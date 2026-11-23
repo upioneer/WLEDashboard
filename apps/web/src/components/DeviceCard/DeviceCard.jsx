@@ -19,6 +19,7 @@ import { Slider } from '../Slider/Slider.jsx'
 import { ColorPickerCompact } from '../ColorPicker/ColorPickerCompact.jsx'
 import { ContextMenu } from '../ContextMenu/ContextMenu.jsx'
 import { IpChip } from '../IpChip/IpChip.jsx'
+import { DeviceOpticalBar } from './DeviceOpticalBar.jsx'
 import { copyToClipboard } from '../../lib/clipboard.js'
 import styles from './DeviceCard.module.css'
 
@@ -32,7 +33,16 @@ function useDebounce(fn, ms) {
   }, [fn, ms])
 }
 
-export function DeviceCard({ device, isManualSort, dragAttributes, dragListeners, dragRef }) {
+export function DeviceCard({
+  device,
+  isManualSort,
+  dragAttributes,
+  dragListeners,
+  dragRef,
+  isHero = false,
+  onToggleHero = null,
+  roomLabel = null,
+}) {
   const sendCommand  = useDeviceStore(s => s.sendCommand)
   const refreshDevice = useDeviceStore(s => s.refreshDevice)
   const removeDevice = useDeviceStore(s => s.removeDevice)
@@ -43,6 +53,8 @@ export function DeviceCard({ device, isManualSort, dragAttributes, dragListeners
   const fetchDeviceEffects = useDeviceStore(s => s.fetchDeviceEffects)
   const studioEffects = useStudioStore(s => s.effects)
   const addToast     = useUIStore(s => s.addToast)
+  const cardColorAccents = useUIStore(s => s.cardColorAccents)
+  const showLiveCanvases = useUIStore(s => s.showLiveCanvases)
   const isDemoModeStore = useUIStore(s => s.demoMode)
   const isDemoMode   = isDemoModeStore || device.id?.startsWith('demo-')
 
@@ -548,16 +560,19 @@ export function DeviceCard({ device, isManualSort, dragAttributes, dragListeners
     },
   ]
 
-  // Flat hairline: depth shadow only, no colored outer glow. Lit cards get a
-  // 1px border tinted with the dominant color; offline cards go dashed via CSS.
+  // Card Chrome: neutral hairline in Corporate Clean mode; active color ring +
+  // ambient gradient wash when cardColorAccents is enabled.
   const borderTint = (() => {
-    if (!isOn || !isOnline || !dominantColor) return undefined
+    if (!cardColorAccents || !isOn || !isOnline || !dominantColor) return undefined
     const [r, g, b] = hexToRgb(dominantColor)
     return `rgba(${r}, ${g}, ${b}, 0.38)`
   })()
+  const ambientBackground = cardColorAccents && isOnline && isOn && dominantColor
+    ? `radial-gradient(circle at 22% 10%, ${dominantColor}, transparent 68%)`
+    : 'none'
   const cardStyle = {
-    transform: `translateY(${cardVals.y}px)`,
-    boxShadow: cardVals.shadowLevel > 0.5 ? 'var(--shadow-3)' : 'var(--shadow-2)',
+    transform: cardColorAccents ? `translateY(${cardVals.y}px)` : undefined,
+    boxShadow: cardColorAccents && cardVals.shadowLevel > 0.5 ? 'var(--shadow-3)' : 'var(--shadow-1)',
     borderColor: borderTint,
   }
 
@@ -574,7 +589,15 @@ export function DeviceCard({ device, isManualSort, dragAttributes, dragListeners
         onContextMenu={handleContextMenu}
         aria-label={`${device.name}, ${isOnline ? (isOn ? 'On' : 'Off') : 'Offline'}`}
       >
-        {/* Top bar: Drag handle, Name, Status dot, Firmware version, Options button, Power toggle */}
+        {cardColorAccents && isOnline && isOn && dominantColor && (
+          <div className={styles.cardAmbient} style={{ background: ambientBackground }} aria-hidden="true" />
+        )}
+
+        {roomLabel && (
+          <div className={styles.roomKicker}>{roomLabel}</div>
+        )}
+
+        {/* Top bar: Drag handle, Name, Status dot, Firmware version, Hero pin, Options button, Power toggle */}
         <div className={styles.topBar}>
           {isManualSort ? (
             <button
@@ -632,6 +655,21 @@ export function DeviceCard({ device, isManualSort, dragAttributes, dragListeners
           </div>
 
           <div className={styles.topActions}>
+            {onToggleHero && isOnline && (
+              <button
+                type="button"
+                className={[styles.pinBtn, isHero && styles.pinBtnPinned].filter(Boolean).join(' ')}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onToggleHero(device.id)
+                }}
+                title={isHero ? 'Unpin from 2x Hero Stage' : 'Pin to 2x Hero Stage'}
+                aria-pressed={isHero}
+              >
+                {isHero ? 'Hero' : 'Pin'}
+              </button>
+            )}
+
             <button
               className={styles.optionsBtn}
               onClick={(e) => {
@@ -655,28 +693,20 @@ export function DeviceCard({ device, isManualSort, dragAttributes, dragListeners
           </div>
         </div>
 
-        {/* Live visual preview strip */}
+        {/* Live optical LED diffuser strip */}
         <div className={styles.previewStrip} aria-hidden>
-          {segments.length > 1 ? (
-            <div className={[styles.multiSegmentStrip, !isOnline && styles.stripAnts].filter(Boolean).join(' ')}>
-              {segments.map((c, i) => (
-                <div
-                  key={i}
-                  className={styles.stripSegment}
-                  style={{
-                    backgroundColor: !isOnline ? undefined : (isOn ? (c.color || c) : 'var(--surface-input)'),
-                  }}
-                />
-              ))}
-            </div>
-          ) : (
-            <div
-              className={[styles.singleStrip, !isOnline && styles.stripAnts].filter(Boolean).join(' ')}
-              style={{
-                backgroundColor: !isOnline ? undefined : (isOn && dominantColor ? dominantColor : 'var(--surface-input)'),
-              }}
-            />
-          )}
+          <DeviceOpticalBar
+            isOnline={isOnline}
+            isOn={isOn}
+            briPct={localBri}
+            dominantColor={dominantColor || localColor}
+            segments={segments}
+            effectIndex={effectIndex ?? 0}
+            isHero={isHero}
+            showLiveCanvases={showLiveCanvases}
+            wellClassName={[styles.opticalWell, isHero && styles.opticalWellHero].filter(Boolean).join(' ')}
+            offlineBarClassName={styles.offlineStripBar}
+          />
         </div>
 
         {/* Per-Segment Controls (shown only on multi-segment strips) */}
@@ -760,6 +790,7 @@ export function DeviceCard({ device, isManualSort, dragAttributes, dragListeners
             <ColorPickerCompact
               color={localColor}
               disabled={!isOnline || !isOn}
+              targetName={device.name}
               onChange={setLocalColor}
               onCommit={commitColor}
             />

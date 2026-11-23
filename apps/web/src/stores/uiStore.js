@@ -1,4 +1,36 @@
 import { create } from 'zustand'
+import {
+  DEFAULT_QUICK_PALETTE,
+  sanitizeQuickPalette,
+  updatePaletteSlotValue,
+  recordRecentCustomColor,
+  normalizeHex,
+} from '../lib/colorPalette.js'
+
+function readBoolPref(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key)
+    if (raw === null) return fallback
+    return raw === 'true'
+  } catch {
+    return fallback
+  }
+}
+
+function readJsonPref(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key)
+    return raw ? JSON.parse(raw) : fallback
+  } catch {
+    return fallback
+  }
+}
+
+function writePref(key, value) {
+  try {
+    localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value))
+  } catch {}
+}
 
 /**
  * UI store: manages sidebar state, active view, toast queue, and modals.
@@ -134,4 +166,83 @@ export const useUIStore = create((set, get) => ({
     try { localStorage.setItem('wled_ip_click_action', action) } catch {}
     set({ deviceIpClickAction: action })
   },
+
+  // ── Corporate Appearance, Bento Stage & Command Palette Preferences ─────────
+  cardColorAccents: readBoolPref('wled_card_color_accents', false),
+  setCardColorAccents: (val) => {
+    const next = Boolean(val)
+    writePref('wled_card_color_accents', String(next))
+    set({ cardColorAccents: next })
+  },
+  toggleCardColorAccents: () => {
+    const next = !get().cardColorAccents
+    writePref('wled_card_color_accents', String(next))
+    set({ cardColorAccents: next })
+  },
+
+  showLiveCanvases: readBoolPref('wled_show_live_canvases', true),
+  setShowLiveCanvases: (val) => {
+    const next = Boolean(val)
+    writePref('wled_show_live_canvases', String(next))
+    set({ showLiveCanvases: next })
+  },
+  toggleLiveCanvases: () => {
+    const next = !get().showLiveCanvases
+    writePref('wled_show_live_canvases', String(next))
+    set({ showLiveCanvases: next })
+  },
+
+  commandPaletteIncludeKb: readBoolPref('wled_cmd_include_kb', true),
+  setCommandPaletteIncludeKb: (val) => {
+    const next = Boolean(val)
+    writePref('wled_cmd_include_kb', String(next))
+    set({ commandPaletteIncludeKb: next })
+  },
+  toggleCommandPaletteIncludeKb: () => {
+    const next = !get().commandPaletteIncludeKb
+    writePref('wled_cmd_include_kb', String(next))
+    set({ commandPaletteIncludeKb: next })
+  },
+
+  commandPaletteOpen: false,
+  commandPalettePrefill: '',
+  openCommandPalette: (prefill = '') => set({
+    commandPaletteOpen: true,
+    commandPalettePrefill: typeof prefill === 'string' ? prefill : '',
+  }),
+  closeCommandPalette: () => set({ commandPaletteOpen: false, commandPalettePrefill: '' }),
+
+  heroDeviceIds: (() => {
+    const saved = readJsonPref('wled_hero_devices', [])
+    return Array.isArray(saved) ? saved : []
+  })(),
+  toggleHeroDevice: (id) => set((s) => {
+    const next = s.heroDeviceIds.includes(id)
+      ? s.heroDeviceIds.filter((x) => x !== id)
+      : [...s.heroDeviceIds, id]
+    writePref('wled_hero_devices', next)
+    return { heroDeviceIds: next }
+  }),
+
+  quickColorPalette: sanitizeQuickPalette(readJsonPref('wled_quick_color_palette', DEFAULT_QUICK_PALETTE)),
+  setQuickColorSlot: (slotIdx, hex) => set((s) => {
+    const next = updatePaletteSlotValue(s.quickColorPalette, slotIdx, hex)
+    writePref('wled_quick_color_palette', next)
+    return { quickColorPalette: next }
+  }),
+  resetQuickColorPalette: () => {
+    const next = [...DEFAULT_QUICK_PALETTE]
+    writePref('wled_quick_color_palette', next)
+    set({ quickColorPalette: next })
+  },
+
+  recentCustomColors: (() => {
+    const saved = readJsonPref('wled_recent_custom_colors', [])
+    return Array.isArray(saved) ? saved.map(normalizeHex).filter(Boolean).slice(0, 5) : []
+  })(),
+  addRecentCustomColor: (hex) => set((s) => {
+    const next = recordRecentCustomColor(s.recentCustomColors, hex)
+    writePref('wled_recent_custom_colors', next)
+    return { recentCustomColors: next }
+  }),
 }))

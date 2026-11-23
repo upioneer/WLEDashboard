@@ -20,6 +20,7 @@ export function Sidebar() {
   const collapsed = useUIStore(s => s.sidebarCollapsed)
   const toggle = useUIStore(s => s.toggleSidebar)
   const advancedMode = useUIStore(s => s.advancedMode)
+  const openCommandPalette = useUIStore(s => s.openCommandPalette)
   const { updateAvailable } = useUpdateCheck(__APP_VERSION__)
 
   return (
@@ -39,6 +40,23 @@ export function Sidebar() {
           </div>
         )}
       </Link>
+
+      {/* Global Command Launcher */}
+      <div className={styles.cmdBtnWrap}>
+        <button
+          type="button"
+          className={styles.cmdBtn}
+          onClick={() => openCommandPalette('')}
+          title="Open Global Command & Search Palette (Ctrl+K)"
+          aria-label="Open Global Command Palette"
+        >
+          <span className={styles.cmdBtnLeft}>
+            <SearchCmdIcon />
+            {!collapsed && <span>Search / Actions...</span>}
+          </span>
+          {!collapsed && <span className={styles.cmdKbd}>Ctrl+K</span>}
+        </button>
+      </div>
 
       {/* Navigation */}
       <nav className={styles.nav}>
@@ -266,6 +284,15 @@ function AdvancedIcon() {
       <rect x="2" y="2" width="14" height="14" rx="3" stroke="currentColor" strokeWidth="1.5" />
       <path d="M5.5 6.5L8 9L5.5 11.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
       <line x1="9.5" y1="12" x2="13" y2="12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function SearchCmdIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="11" cy="11" r="8" />
+      <line x1="21" y1="21" x2="16.65" y2="16.65" />
     </svg>
   )
 }

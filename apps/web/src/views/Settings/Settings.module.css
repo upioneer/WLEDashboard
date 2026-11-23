@@ -1417,3 +1417,64 @@
   margin-top: var(--sp-2);
 }
 
+/* ── Appearance & Quick Color Palette ───────────────────────── */
+.paletteControlRow {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+
+.paletteSwatches {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.paletteSlot {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  cursor: pointer;
+  overflow: hidden;
+  display: inline-flex;
+}
+
+.paletteSlot:hover {
+  border-color: #fff;
+}
+
+.paletteSlot input[type="color"] {
+  position: absolute;
+  inset: -6px;
+  width: 36px;
+  height: 36px;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.resetPaletteBtn {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--radius-s);
+  border: 1px solid var(--border-default);
+  background-color: var(--surface-overlay);
+  color: var(--text-primary);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.resetPaletteBtn:hover:not(:disabled) {
+  background-color: #262c3d;
+  border-color: var(--border-strong);
+}
+
+.resetPaletteBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+

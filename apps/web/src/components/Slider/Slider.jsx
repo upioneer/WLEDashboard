@@ -1,23 +1,19 @@
 import { useState, useEffect, useRef } from 'react'
+import { useUIStore } from '../../stores/uiStore.js'
 import styles from './Slider.module.css'
 
 /**
  * Brightness/value slider.
- * The track fill and glow react to the current value.
+ * The track fill reacts to the current value (neutral slate in Corporate Clean
+ * mode, or live device color when card color accents are enabled).
  * On release, the parent commits the value to the API (with debounce).
- *
- * Props:
- *   value       - 0-100 (percentage)
- *   onChange    - called on every change (debounced by parent)
- *   onCommit    - called on pointerup (send to API)
- *   color       - hex color for the fill glow
- *   min/max     - defaults 0/100
  */
 export function Slider({
   value = 0,
   onChange,
   onCommit,
   color = null,
+  neutral,
   min = 0,
   max = 100,
   step = 1,
@@ -25,6 +21,9 @@ export function Slider({
   id,
   disabled = false,
 }) {
+  const cardColorAccents = useUIStore((s) => s.cardColorAccents)
+  const useNeutral = neutral !== undefined ? neutral : !cardColorAccents
+
   const [internalVal, setInternalVal] = useState(value)
   const isDraggingRef = useRef(false)
 
@@ -37,15 +36,15 @@ export function Slider({
   const displayVal = isDraggingRef.current ? internalVal : value
   const pct = Math.round(((displayVal - min) / (max - min)) * 100)
 
+  const fillColor = useNeutral ? '#94a3b8' : (color || 'var(--accent-amber)')
+
   const trackStyle = {
     background: disabled
       ? 'var(--surface-input)'
-      : color
-        ? `linear-gradient(to right, ${color} 0%, ${color} ${pct}%, var(--surface-overlay) ${pct}%)`
-        : `linear-gradient(to right, var(--accent-amber) 0%, var(--accent-amber) ${pct}%, var(--surface-overlay) ${pct}%)`,
+      : `linear-gradient(to right, ${fillColor} 0%, ${fillColor} ${pct}%, var(--surface-overlay) ${pct}%)`,
   }
 
-  const thumbGlow = !disabled && color && pct > 0
+  const thumbGlow = !useNeutral && !disabled && color && pct > 0
     ? { boxShadow: `0 0 ${6 + pct * 0.12}px 2px ${color}66` }
     : {}
 
@@ -81,7 +80,11 @@ export function Slider({
           className={styles.thumbOverlay}
           style={{
             left: `${pct}%`,
-            backgroundColor: disabled ? 'var(--text-tertiary)' : color && pct > 0 ? color : 'var(--text-primary)',
+            backgroundColor: disabled
+              ? 'var(--text-tertiary)'
+              : useNeutral
+                ? '#f1f5f9'
+                : color && pct > 0 ? color : 'var(--text-primary)',
             boxShadow: thumbGlow.boxShadow ?? 'var(--shadow-1)',
             opacity: disabled ? 0.4 : 1,
           }}

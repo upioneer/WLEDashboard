@@ -6,6 +6,7 @@ import { InstallAppModal } from '../components/InstallAppModal/InstallAppModal.j
 import { ToastContainer } from '../components/Toast/Toast.jsx'
 import { AmbientBackground } from '../components/AmbientBackground/AmbientBackground.jsx'
 import { SpotifyPlayer } from '../components/SpotifyPlayer/SpotifyPlayer.jsx'
+import { CommandPalette } from '../components/CommandPalette/CommandPalette.jsx'
 import { useUIStore } from '../stores/uiStore.js'
 import { useDeviceStore } from '../stores/deviceStore.js'
 import { useGroupStore } from '../stores/groupStore.js'
@@ -19,6 +20,7 @@ export function AppLayout() {
   useDeviceWebSocket()
 
   const headerAccentColor = useUIStore(s => s.headerAccentColor)
+  const cardColorAccents = useUIStore(s => s.cardColorAccents)
   const demoMode = useUIStore(s => s.demoMode)
   const setDemoMode = useUIStore(s => s.setDemoMode)
   const addToast = useUIStore(s => s.addToast)
@@ -94,7 +96,7 @@ export function AppLayout() {
         <div
           className={styles.accentBar}
           style={{
-            background: headerAccentColor
+            background: cardColorAccents && headerAccentColor
               ? `linear-gradient(to right, transparent, ${headerAccentColor}88, transparent)`
               : 'transparent',
           }}
@@ -102,6 +104,7 @@ export function AppLayout() {
         />
         <Outlet />
       </div>
+      <CommandPalette />
       <SpotifyPlayer />
       <ToastContainer />
       <InstallAppModal
