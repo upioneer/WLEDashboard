@@ -3,6 +3,8 @@
 export const GUIDE_CATEGORIES = [
   { id: "all", label: "All Guides" },
   { id: "architecture", label: "OEM vs WLEDashboard" },
+  { id: "media", label: "Media Sync" },
+  { id: "agents", label: "AI Agents & Telegram" },
   { id: "homeassistant", label: "Home Assistant" },
   { id: "mobile", label: "Mobile & PWA" },
   { id: "groups", label: "Groups & Sync" },
@@ -51,7 +53,8 @@ export const GUIDES = [
           "Continuous Traveling Waves & Multi-Controller Choreography: Create animations that smoothly cross physical controller boundaries using virtual DDP routing, segment cascading, and automated routine phase delays.",
           "Studio Timelines, 2D Matrix & 3D Objects: Design complex multi-track keyframe timelines, custom color palette interpolations, frame-by-frame pixel matrix art, real-time audio FFT frequency visualizations, and parametric 3D object blueprints.",
           "Astronomical & Meteorological Automations: Leverage SunCalc-powered astronomical triggers (sunrise, sunset, dusk, dawn, golden hour) and live OpenWeatherMap condition polling for dynamic weather-reactive lighting (lightning strobes, rain ripple, snowfall sparkle).",
-          "Real-Time Spotify Synchronization: Extract dominant color palettes from active Spotify album artwork in real time and distribute dynamic ambient lighting across selected rooms or zones.",
+          "Multi-Platform Media Synchronization: Extract dominant color palettes from active album artwork across Spotify, Home Assistant media players (Apple Music/AirPlay, Amazon Echo, Google Cast, Sonos, TIDAL Connect), Last.fm, ListenBrainz, and local Now Playing webhooks with strict HTTPS-only security and Advanced Mode HTTP whitelisting.",
+          "Telegram Mobile Chat & AI Agents (MCP & ACP): Control rooms, groups, devices, routines, and virtual strips remotely over outbound-only Telegram chat (with pairing allowlists), or integrate desktop and autonomous AI assistants via 24 MCP tools and REST/SSE ACP agents.",
           "Unified Home Assistant Integration: Eliminate dozens of manual entities with automatic discovery and consolidated Room Lights, Group Lights, and Studio Routine buttons over native HACS and MQTT Auto-Discovery.",
           "Fleet Backups & Instant Disaster Recovery: One-click export and import of all groups, spatial layouts, routines, and device metadata, safeguarded in SQLite off the microcontroller flash."
         ],
@@ -100,7 +103,7 @@ export const GUIDES = [
             [
               "Media Reactivity",
               "Audio reactive requires dedicated I2S/analog mic hardware on each ESP.",
-              "Host-level Web Audio FFT visualizer and real-time Spotify album art color extraction."
+              "Host-level Web Audio FFT visualizer and multi-platform Media Sync (Spotify, Home Assistant, Last.fm, ListenBrainz, Webhook)."
             ],
             [
               "Home Assistant Integration",
@@ -260,11 +263,15 @@ export const GUIDES = [
             [
               "Spotify Sync Switches",
               "switch.spotify_sync_<device_id>",
-              "Toggles real-time album artwork color synchronization.",
-              "Automate music lighting when a media player starts playing."
+              "Toggles real-time multi-platform Media Sync album artwork color synchronization.",
+              "Automate music lighting when Spotify, Home Assistant, Last.fm, ListenBrainz, or webhooks start playing."
             ]
           ]
         },
+      },
+      {
+        title: "Reverse Sync: Home Assistant Media Players into WLEDashboard",
+        content: "In addition to exposing WLEDashboard lights to Home Assistant, WLEDashboard can subscribe to your Home Assistant media_player entities (Settings > Media Sync > Home Assistant) to turn AirPlay, Apple TV, HomePod, Sonos, Amazon Echo, Google Cast, and Music Assistant playback into real-time room lighting.",
       },
       {
         title: "Custom Services for Home Assistant Automations",
@@ -915,6 +922,170 @@ export const GUIDES = [
             "}"
           ].join("\n"),
         },
+      },
+    ],
+  },
+  {
+    id: "multi-platform-media-sync",
+    category: "media",
+    title: "Multi-Platform Media Sync: Apple Music, TIDAL, YouTube Music, Amazon & More",
+    summary: "Synchronize album artwork colors to your WLED strips across Spotify, Home Assistant media players, Last.fm, ListenBrainz, and push webhooks while enforcing HTTPS security.",
+    readTime: "6 min read",
+    tags: ["media", "music", "spotify", "apple music", "tidal", "youtube music", "amazon music", "pandora", "lastfm", "listenbrainz", "webhook", "home assistant", "https", "whitelist", "security"],
+    sections: [
+      {
+        title: "How WLEDashboard Syncs Music Across Platforms",
+        content: "Unlike Spotify, streaming services such as Apple Music, TIDAL, YouTube Music, Amazon Music, and Pandora do not expose a public cloud endpoint for live playback state. WLEDashboard solves this cleanly by pairing direct Spotify OAuth with universal metadata sources: Home Assistant Media Players, Last.fm and ListenBrainz scrobble polling, and an authenticated local Now Playing webhook.",
+        table: {
+          headers: ["Music Service", "Best Integration Path", "Setup Location in WLEDashboard"],
+          rows: [
+            ["Spotify", "Native Spotify OAuth Web API, Home Assistant, or Last.fm", "Settings > Media Sync > Spotify"],
+            ["Apple Music", "Home Assistant (Apple TV / HomePod / AirPlay / Sonos) or Last.fm (Marvis / QuietScrob)", "Settings > Media Sync > Home Assistant or Last.fm"],
+            ["TIDAL", "Built-in TIDAL Last.fm toggle or Home Assistant TIDAL Connect", "Settings > Media Sync > Last.fm & ListenBrainz"],
+            ["YouTube Music", "Home Assistant (Chromecast / Google Cast) or Web Scrobbler / Webhook", "Settings > Media Sync > Home Assistant or Push Webhook"],
+            ["Amazon Music", "Home Assistant (Alexa / Echo / Sonos) or Web Scrobbler / Push Webhook", "Settings > Media Sync > Home Assistant or Push Webhook"],
+            ["Pandora", "Home Assistant (Sonos / Google Cast) or Web Scrobbler / Push Webhook", "Settings > Media Sync > Home Assistant or Push Webhook"],
+          ],
+        },
+      },
+      {
+        title: "Connecting Providers in Settings > Media Sync",
+        content: "Enable Media Sync per device or group on the Dashboard using the Sync pill button, then configure one or more sources in Settings > Media Sync:",
+        steps: [
+          "Spotify Tab: Paste your Client ID and Client Secret, copy the generated Redirect URI, and authorize over HTTPS or localhost.",
+          "Home Assistant Tab: Enter your Home Assistant HTTPS URL and Long-Lived Access Token, then click Test & Discover Players to monitor specific media_player entities or leave empty to auto-detect any playing room speaker.",
+          "Last.fm & ListenBrainz Tab: Enable Last.fm (with username and free API key) or ListenBrainz (username only, zero API key needed) for cross-platform scrobble polling over HTTPS. Missing album covers automatically fall back to secure HTTPS artwork lookups.",
+          "Push Webhook Tab: Point any browser extension (reading navigator.mediaSession), desktop SMTC/MPRIS helper, or automation script at POST /api/media/now-playing with Authorization: Bearer <API Token>.",
+        ],
+      },
+      {
+        title: "Source Priority & Multi-Room Arbitration",
+        content: "When multiple music integrations are active, Settings > Media Sync > Active Source Arbitration lets you choose Auto Priority or pin a single provider. In Auto Priority mode, real-time sources take precedence (Webhook > Home Assistant > Spotify > Last.fm > ListenBrainz), and webhook tracks automatically clear after your configured Stale Timeout.",
+      },
+      {
+        title: "Security Policy: HTTPS-Only Default & Advanced Mode HTTP Whitelist",
+        content: "To protect against Server-Side Request Forgery (SSRF) and leaked credentials, outbound requests for artwork URLs, webhook images, and Home Assistant servers strictly require HTTPS by default. Cloud metadata endpoints (such as 169.254.169.254) and unspecified addresses are always blocked.",
+        steps: [
+          "Recommended: Host Home Assistant and external artwork endpoints over HTTPS.",
+          "Need Unencrypted Local HTTP (e.g. http://homeassistant.local:8123): First enable Advanced Mode under Settings > Advanced Mode.",
+          "Open the Advanced page from the sidebar, select the Diagnostics & Hardware tab, and locate Outbound Media Security & HTTP Whitelist.",
+          "Enter exact http://host[:port] origins (one per line or comma-separated) and click Save HTTP Whitelist. Wildcards and embedded credentials are rejected for safety.",
+        ],
+        callout: {
+          type: "note",
+          title: "Token-Safe Browser Rendering",
+          text: "Authenticated artwork fetched from Home Assistant or whitelisted LAN servers is buffered safely on the backend and served to your browser over /api/media/artwork/current, preventing mixed-content blocks and token exposure.",
+        },
+      },
+    ],
+  },
+  {
+    id: "telegram-mobile-chat",
+    category: "agents",
+    title: "Telegram Mobile Chat: Control & Status from Your Phone",
+    summary: "Create a private Telegram bot, pair your mobile chat ID securely, and control lights, rooms, routines, and Virtual Strips from anywhere.",
+    readTime: "5 min read",
+    tags: ["telegram", "bot", "mobile", "chat", "remote", "pairing", "commands", "notifications"],
+    sections: [
+      {
+        title: "Overview: Secure Mobile Control with Zero Open Ports",
+        content: "WLEDashboard includes a built-in Telegram bot powered by outbound-only HTTPS long polling. Because your server initiates outbound requests to api.telegram.org, you never need to open router firewall ports, and unapproved strangers messaging your bot are blocked from executing commands.",
+      },
+      {
+        title: "Step 1: Create Your Bot & Save the Token",
+        content: "Create a personal bot inside Telegram before configuring WLEDashboard:",
+        steps: [
+          "Open Telegram and start a chat with @BotFather.",
+          "Send /newbot and follow the prompts to pick a display name and username (ending in bot).",
+          "Copy the HTTP API Bot Token provided by @BotFather.",
+          "In WLEDashboard, navigate to Settings > Telegram Mobile Chat, paste the Bot Token, toggle Enable Telegram Chat Bot ON, and click Save & Apply Bot Config.",
+          "Click Test Bot Connection to verify WLEDashboard connects cleanly as @YourBotUsername.",
+        ],
+      },
+      {
+        title: "Step 2: Authorize Your Chat ID (Pairing or Direct Allowlist)",
+        content: "Only explicitly allowed Telegram Chat IDs can control your lights. Use either method to pair your phone:",
+        steps: [
+          "One-Time 6-Digit Pairing Code: Click Generate Pairing Code in Settings > Telegram Mobile Chat, then send /pair <6-digit-code> to your bot in Telegram within 10 minutes.",
+          "Pending Request Approval: Message /start or /status directly to your bot. It will reply with your numeric Chat ID and queue a Pending Chat Pairing Request in Settings where you can click Approve with one tap.",
+          "Click Send Test Message once paired to verify two-way mobile notifications.",
+        ],
+      },
+      {
+        title: "Supported Commands & Natural Language Chat",
+        content: "You can send slash commands, tap /menu quick buttons, or type everyday natural-language sentences:",
+        table: {
+          headers: ["Command / Example", "Action Performed"],
+          rows: [
+            ["/menu", "Opens inline touch buttons for All On, All Off, Fleet Status, Now Playing, and Weather."],
+            ["/status", "Reports online/on device counts, groups, spatial rooms, active Media Sync track, and Weather Sync."],
+            ["/devices, /groups, /rooms", "Lists registered controllers, groups, or 3D spatial rooms with live status."],
+            ["/routines, /run Movie Time", "Lists saved routines or triggers one immediately."],
+            ["/strips, /strip play Hallway chase, /strip stop all", "Controls continuous multi-controller Virtual Strips."],
+            ["/all on 50% or /all off", "Master power across every online controller (turns off active Virtual Strips)."],
+            ["Turn on Living Room and set to 60% warm white", "Resolves devices, groups, or 3D rooms and updates power, brightness, color, or effect."],
+            ["Apply Rainbow to Desk Halo", "Matches any WLED effect by name on the target device or group."],
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "mcp-acp-agent-integrations",
+    category: "agents",
+    title: "AI Agent Integrations: MCP Tools & Agent Communication Protocol (ACP)",
+    summary: "Connect desktop AI assistants via Model Context Protocol (MCP) or orchestrate multi-agent automations via REST and SSE Agent Communication Protocol (ACP).",
+    readTime: "5 min read",
+    tags: ["mcp", "acp", "ai", "agents", "sse", "rest", "tools", "claude", "cursor", "automation", "token"],
+    sections: [
+      {
+        title: "Model Context Protocol (MCP) Overview",
+        content: "WLEDashboard exposes an MCP SSE transport server at /api/mcp/sse and a JSON tool catalog at /api/mcp/tools. AI clients can inspect devices, control groups and 3D spatial rooms, launch routines, manage Virtual Strips, inspect or push Media Sync updates, trigger Weather Sync, and send Telegram notifications.",
+        table: {
+          headers: ["Category", "MCP Tools Available"],
+          rows: [
+            ["Devices", "get_devices, set_state, set_all_devices_power, set_device_effect, apply_palette, apply_preset"],
+            ["Groups & Rooms", "get_groups, control_group, get_rooms, control_room"],
+            ["Routines & Strips", "get_routines, execute_routine, get_virtual_strips, control_virtual_strip"],
+            ["Media & Weather", "get_media_status, push_media_now_playing, set_media_sync_target, get_weather_status, trigger_weather_sync"],
+            ["Telegram & Natural Language", "get_telegram_status, send_telegram_notification, chat_command"],
+          ],
+        },
+        code: {
+          language: "json",
+          description: "Sample MCP client configuration snippet",
+          content: JSON.stringify({
+            mcpServers: {
+              wledashboard: {
+                url: "http://YOUR_WLEDASHBOARD_HOST:8301/api/mcp/sse",
+              },
+            },
+          }, null, 2),
+        },
+      },
+      {
+        title: "Agent Communication Protocol (ACP) REST & SSE Endpoints",
+        content: "For HTTP automation scripts and interoperable AI agent runners, WLEDashboard implements ACP endpoints under /api/acp with three specialized agents: lighting-controller, media-sync-agent, and fleet-diagnostics.",
+        steps: [
+          "GET /api/acp/ping: Liveness check returning protocol readiness.",
+          "GET /api/acp/agents and GET /api/acp/agents/:name: Inspect agent manifests, capabilities, and allowed tools.",
+          "POST /api/acp/runs: Execute sync or async runs with text/plain natural language prompts or application/json structured tool calls ({ tool, arguments }).",
+          "GET /api/acp/runs/:runId, POST /api/acp/runs/:runId/cancel, GET /api/acp/runs/:runId/events: Track status, cancel active work, or stream run SSE events.",
+          "GET /api/acp/sessions/:sessionId: Retrieve multi-turn session history.",
+        ],
+        code: {
+          language: "bash",
+          description: "Example ACP synchronous natural language run via curl",
+          content: [
+            "curl -X POST http://localhost:8301/api/acp/runs \\",
+            "  -H \"Content-Type: application/json\" \\",
+            "  -d '{\"agent_name\":\"lighting-controller\",\"mode\":\"sync\",\"input\":[{\"role\":\"user\",\"content_type\":\"text/plain\",\"content\":\"Set Living Room to 50% cyan\"}]}'",
+          ].join("\n"),
+        },
+      },
+      {
+        title: "Securing MCP & ACP with API Token Authentication",
+        content: "If WLEDashboard is accessible beyond a trusted localhost environment, open Settings > AI Agents (MCP & ACP) and toggle Require API Token for MCP & ACP Execution to ON. Clients must then pass Authorization: Bearer <API Token> (or X-API-Key header) copied from Settings > Home Assistant & MQTT Integration.",
       },
     ],
   },

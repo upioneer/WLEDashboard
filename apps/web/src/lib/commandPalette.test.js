@@ -83,3 +83,23 @@ test('Advanced page route only appears when advancedMode is enabled', () => {
   assert.equal(pageIdsVisible.includes('/advanced'), true)
   assert.ok(NAV_PAGES.some((p) => p.path === '/guides'))
 })
+
+test('Knowledgebase search indexes multi-platform Media Sync, Telegram, and MCP/ACP guides', () => {
+  const queries = [
+    { q: '?apple music', expectedId: 'multi-platform-media-sync' },
+    { q: '?telegram', expectedId: 'telegram-mobile-chat' },
+    { q: '?acp', expectedId: 'mcp-acp-agent-integrations' },
+  ]
+  for (const { q, expectedId } of queries) {
+    const groups = buildCommandCatalog({
+      query: q,
+      includeKb: true,
+      guides: GUIDES,
+      guideCategories: GUIDE_CATEGORIES,
+    })
+    assert.ok(
+      groups.some((g) => g.items.some((item) => item.guideId === expectedId)),
+      `Query "${q}" should match guide "${expectedId}"`,
+    )
+  }
+})

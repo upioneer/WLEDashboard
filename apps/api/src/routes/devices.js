@@ -19,14 +19,20 @@ import { isDemoMode, simulateDemoFirmwareUpdate } from '../services/demoData.js'
 
 // ─── Validation Schemas ───────────────────────────────────────────────────────
 
+const BoolOrIntFlag = z.union([
+  z.number().int().min(0).max(1),
+  z.boolean().transform(v => v ? 1 : 0),
+])
+
 const CreateDeviceSchema = z.object({
   name: z.string().min(1).max(64).trim(),
   ip_address: z.string().ip({ version: 'v4' }),
   mac_address: z.string().optional(),
   firmware_ver: z.string().optional(),
   led_count: z.number().int().positive().optional(),
-  spotify_sync_enabled: z.union([z.number().int().min(0).max(1), z.boolean().transform(v => v ? 1 : 0)]).optional().default(0),
-  weather_sync_enabled: z.union([z.number().int().min(0).max(1), z.boolean().transform(v => v ? 1 : 0)]).optional().default(0),
+  spotify_sync_enabled: BoolOrIntFlag.optional(),
+  media_sync_enabled: BoolOrIntFlag.optional(),
+  weather_sync_enabled: BoolOrIntFlag.optional().default(0),
 })
 
 const UpdateDeviceSchema = z.object({
@@ -36,8 +42,9 @@ const UpdateDeviceSchema = z.object({
   led_density: z.number().positive().optional(),
   led_count: z.number().int().positive().optional(),
   firmware_ver: z.string().optional(),
-  spotify_sync_enabled: z.union([z.number().int().min(0).max(1), z.boolean().transform(v => v ? 1 : 0)]).optional(),
-  weather_sync_enabled: z.union([z.number().int().min(0).max(1), z.boolean().transform(v => v ? 1 : 0)]).optional(),
+  spotify_sync_enabled: BoolOrIntFlag.optional(),
+  media_sync_enabled: BoolOrIntFlag.optional(),
+  weather_sync_enabled: BoolOrIntFlag.optional(),
 })
 
 const ReorderSchema = z.object({

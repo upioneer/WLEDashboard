@@ -219,12 +219,12 @@ export function GroupCard({ group, onEdit }) {
               const nextSync = group.spotify_sync_enabled ? 0 : 1
               try {
                 await useGroupStore.getState().updateGroup(group.id, { spotify_sync_enabled: nextSync })
-                addToast({ message: `Spotify Sync ${nextSync ? 'Enabled' : 'Disabled'}`, type: 'success' })
+                addToast({ message: `Media Sync ${nextSync ? 'Enabled' : 'Disabled'}`, type: 'success' })
               } catch (err) {
-                addToast({ message: 'Failed to update Spotify sync', type: 'error' })
+                addToast({ message: 'Failed to update Media Sync', type: 'error' })
               }
             }}
-            title={isOnline ? "Toggle Spotify Media Sync" : "Group unreachable"}
+            title={isOnline ? "Toggle Media Sync" : "Group unreachable"}
           >
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M9 18V5l12-2v13" />

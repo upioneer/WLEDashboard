@@ -43,8 +43,14 @@ export function getGroup(id) {
 }
 
 export function createGroup(fields) {
+  const normalized = { ...fields }
+  if (normalized.spotify_sync_enabled === undefined && normalized.media_sync_enabled !== undefined) {
+    normalized.spotify_sync_enabled = normalized.media_sync_enabled
+  }
+  delete normalized.media_sync_enabled
+
   if (isDemoMode()) {
-    return createDemoGroup(fields)
+    return createDemoGroup(normalized)
   }
   const {
     name,
@@ -55,7 +61,7 @@ export function createGroup(fields) {
     weather_sync_enabled = 0,
     device_ids = [],
     child_group_ids = [],
-  } = fields
+  } = normalized
 
   const db = getDb()
   const id = uuidv4()
@@ -86,21 +92,27 @@ export function createGroup(fields) {
 }
 
 export function updateGroup(id, fields) {
+  const normalized = { ...fields }
+  if (normalized.spotify_sync_enabled === undefined && normalized.media_sync_enabled !== undefined) {
+    normalized.spotify_sync_enabled = normalized.media_sync_enabled
+  }
+  delete normalized.media_sync_enabled
+
   if (isDemoMode() || id.startsWith('demo-')) {
-    return updateDemoGroup(id, fields)
+    return updateDemoGroup(id, normalized)
   }
   const db = getDb()
   const existing = getGroup(id)
   if (!existing) return null
 
-  const { device_ids, child_group_ids } = fields
+  const { device_ids, child_group_ids } = normalized
 
   db.transaction(() => {
     const allowed = ['name', 'type', 'color', 'sort_order', 'spotify_sync_enabled', 'weather_sync_enabled']
-    const updateKeys = Object.keys(fields).filter(k => allowed.includes(k) && fields[k] !== undefined)
+    const updateKeys = Object.keys(normalized).filter(k => allowed.includes(k) && normalized[k] !== undefined)
     if (updateKeys.length > 0) {
       const sets = updateKeys.map(k => `${k} = ?`)
-      const values = updateKeys.map(k => fields[k])
+      const values = updateKeys.map(k => normalized[k])
       db.prepare(`UPDATE groups SET ${sets.join(', ')} WHERE id = ?`).run(...values, id)
     }
 

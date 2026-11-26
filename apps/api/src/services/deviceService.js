@@ -98,14 +98,15 @@ export function getDevice(id) {
   return getDb().prepare('SELECT * FROM devices WHERE id = ?').get(id) ?? null
 }
 
-export function createDevice({ name, ip_address, mac_address, firmware_ver, led_count }) {
+export function createDevice({ name, ip_address, mac_address, firmware_ver, led_count, spotify_sync_enabled, media_sync_enabled, weather_sync_enabled = 0 }) {
   const db = getDb()
   const id = uuid()
   const maxOrder = db.prepare('SELECT MAX(sort_order) AS m FROM devices').get()?.m ?? -1
+  const syncFlag = spotify_sync_enabled ?? media_sync_enabled ?? 0
   db.prepare(`
-    INSERT INTO devices (id, name, ip_address, mac_address, firmware_ver, led_count, sort_order)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `).run(id, name, ip_address, mac_address ?? null, firmware_ver ?? null, led_count ?? null, maxOrder + 1)
+    INSERT INTO devices (id, name, ip_address, mac_address, firmware_ver, led_count, sort_order, spotify_sync_enabled, weather_sync_enabled)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, name, ip_address, mac_address ?? null, firmware_ver ?? null, led_count ?? null, maxOrder + 1, syncFlag ? 1 : 0, weather_sync_enabled ? 1 : 0)
 
   const device = getDevice(id)
   startPolling(device)
@@ -113,25 +114,31 @@ export function createDevice({ name, ip_address, mac_address, firmware_ver, led_
 }
 
 export function updateDevice(id, fields) {
+  const normalized = { ...fields }
+  if (normalized.spotify_sync_enabled === undefined && normalized.media_sync_enabled !== undefined) {
+    normalized.spotify_sync_enabled = normalized.media_sync_enabled
+  }
+  delete normalized.media_sync_enabled
+
   if (isDemoMode() || id.startsWith('demo-')) {
-    return updateDemoDevice(id, fields)
+    return updateDemoDevice(id, normalized)
   }
 
   const prev = getDevice(id)
   const db = getDb()
   const allowed = ['name', 'ip_address', 'sort_order', 'led_density', 'led_count', 'firmware_ver', 'spotify_sync_enabled', 'weather_sync_enabled']
-  const sets = Object.keys(fields)
+  const sets = Object.keys(normalized)
     .filter(k => allowed.includes(k))
     .map(k => `${k} = ?`)
   if (!sets.length) return prev
 
   sets.push('updated_at = datetime(\'now\')')
   db.prepare(`UPDATE devices SET ${sets.join(', ')} WHERE id = ?`)
-    .run(...Object.keys(fields).filter(k => allowed.includes(k)).map(k => fields[k]), id)
+    .run(...Object.keys(normalized).filter(k => allowed.includes(k)).map(k => normalized[k]), id)
   const updated = getDevice(id)
 
   // Re-anchor polling and WebSocket immediately when a device's IP changes
-  if (updated && prev && fields.ip_address && fields.ip_address !== prev.ip_address) {
+  if (updated && prev && normalized.ip_address && normalized.ip_address !== prev.ip_address) {
     stopPolling(id)
     disconnectWledWebSocket(id)
     effectsCache.delete(id)

@@ -33,12 +33,16 @@ import { stripRoutes } from './routes/strips.js'
 import { resumeAutoPlay, subscribeStrips, stopAllStrips } from './services/stripPlayer.js'
 import { subscribeTimelines, getTimelineStatus, stopTimeline } from './services/timelinePlayer.js'
 import { mcpRoutes } from './routes/mcp.js'
+import { acpRoutes } from './routes/acp.js'
 import { spotifyRoutes } from './routes/spotify.js'
+import { mediaRoutes } from './routes/media.js'
+import { telegramRoutes } from './routes/telegram.js'
 import { weatherRoutes } from './routes/weather.js'
 import { systemRoutes } from './routes/system.js'
 import { initMqttService } from './services/mqttService.js'
 import { startAutomationScheduler, stopAutomationScheduler } from './services/automationService.js'
-import { startSpotifyPoller, subscribeToSpotify, getCurrentSpotifyState } from './services/spotifyService.js'
+import { startMediaSync, stopMediaSync, subscribeToMedia, getCurrentMediaState } from './services/mediaSyncService.js'
+import { startTelegramBot, stopTelegramBot } from './services/telegramService.js'
 import { startWeatherPoller, subscribeToWeather, getCurrentWeatherState } from './services/weatherService.js'
 
 // ─── Configuration ────────────────────────────────────────────────────────────
@@ -126,7 +130,10 @@ await fastify.register(async (api) => {
   await api.register(matrixRoutes)
   await api.register(stripRoutes)
   await api.register(mcpRoutes)
+  await api.register(acpRoutes)
   await api.register(spotifyRoutes)
+  await api.register(mediaRoutes)
+  await api.register(telegramRoutes)
   await api.register(weatherRoutes)
   await api.register(systemRoutes)
 }, { prefix: '/api' })
@@ -136,8 +143,9 @@ await fastify.register(async (api) => {
 fastify.get('/ws', { websocket: true }, (socket) => {
   console.log('[ws] Client connected')
 
-  const currentSpotify = getCurrentSpotifyState()
-  socket.send(JSON.stringify({ type: 'spotify_update', state: currentSpotify }))
+  const currentMedia = getCurrentMediaState()
+  socket.send(JSON.stringify({ type: 'media_update', state: currentMedia }))
+  socket.send(JSON.stringify({ type: 'spotify_update', state: currentMedia }))
 
   const currentWeather = getCurrentWeatherState()
   socket.send(JSON.stringify({ type: 'weather_update', state: currentWeather }))
@@ -150,8 +158,9 @@ fastify.get('/ws', { websocket: true }, (socket) => {
     }
   })
 
-  const unsubscribeSpotify = subscribeToSpotify((state) => {
+  const unsubscribeMedia = subscribeToMedia((state) => {
     if (socket.readyState === socket.OPEN) {
+      socket.send(JSON.stringify({ type: 'media_update', state }))
       socket.send(JSON.stringify({ type: 'spotify_update', state }))
     }
   })
@@ -177,7 +186,7 @@ fastify.get('/ws', { websocket: true }, (socket) => {
   socket.on('close', () => {
     console.log('[ws] Client disconnected')
     unsubscribeDevices()
-    unsubscribeSpotify()
+    unsubscribeMedia()
     unsubscribeWeather()
     unsubscribeStrips()
     unsubscribeTimelines()
@@ -205,9 +214,12 @@ async function start() {
   // Start automation scheduler
   startAutomationScheduler()
 
-  // Start Spotify poller
-  startSpotifyPoller()
-  
+  // Start multi-platform Media Sync engine (Spotify, Home Assistant, Last.fm, ListenBrainz, Webhook)
+  startMediaSync().catch(() => {})
+
+  // Start Telegram mobile chat bot (when enabled & token configured)
+  startTelegramBot()
+
   // Start Weather poller
   startWeatherPoller()
 
@@ -226,6 +238,8 @@ process.on('SIGINT', async () => {
   console.log('\n[server] Shutting down...')
   stopDiscovery()
   stopAutomationScheduler()
+  stopTelegramBot()
+  await stopMediaSync().catch(() => {})
   stopTimeline()
   await stopAllStrips({ restore: false }).catch(() => {})
   await fastify.close()
@@ -235,6 +249,8 @@ process.on('SIGINT', async () => {
 process.on('SIGTERM', async () => {
   stopDiscovery()
   stopAutomationScheduler()
+  stopTelegramBot()
+  await stopMediaSync().catch(() => {})
   stopTimeline()
   await stopAllStrips({ restore: false }).catch(() => {})
   await fastify.close()

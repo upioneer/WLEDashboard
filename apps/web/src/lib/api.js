@@ -168,10 +168,37 @@ export const healthApi = {
   check: () => request('GET', '/health'),
 }
 
-// ─── Spotify ──────────────────────────────────────────────────────────────────
+// ─── Spotify & Multi-Platform Media Sync ──────────────────────────────────────
 export const spotifyApi = {
   getStatus: () => request('GET', '/spotify/status'),
   disconnect: () => request('DELETE', '/spotify/disconnect'),
+}
+
+export const mediaApi = {
+  getStatus: () => request('GET', '/media/status'),
+  syncNow: () => request('POST', '/media/sync-now'),
+  pushNowPlaying: (data) => request('POST', '/media/now-playing', data),
+  clearNowPlaying: () => request('DELETE', '/media/now-playing'),
+  getHaEntities: () => request('GET', '/media/ha/entities'),
+  testHa: (data) => request('POST', '/media/ha/test', data),
+  validateWhitelist: (whitelist) => request('POST', '/media/whitelist/validate', { whitelist }),
+}
+
+// ─── Telegram Mobile Chat ─────────────────────────────────────────────────────
+export const telegramApi = {
+  getStatus: () => request('GET', '/telegram/status'),
+  configure: (data) => request('POST', '/telegram/configure', data),
+  testConnection: (bot_token) => request('POST', '/telegram/test', bot_token !== undefined ? { bot_token } : {}),
+  sendTest: (data) => request('POST', '/telegram/send-test', data || {}),
+  generatePairingCode: () => request('POST', '/telegram/pairing-code'),
+  approveChat: (chat_id) => request('POST', '/telegram/chats/approve', { chat_id }),
+  removeChat: (chatId) => request('DELETE', `/telegram/chats/${encodeURIComponent(chatId)}`),
+}
+
+// ─── AI Agents (MCP & ACP) ────────────────────────────────────────────────────
+export const agentsApi = {
+  getMcpTools: () => request('GET', '/mcp/tools'),
+  getAcpAgents: () => request('GET', '/acp/agents'),
 }
 
 // ─── Weather ──────────────────────────────────────────────────────────────────

@@ -1,6 +1,17 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { Link } from 'react-router-dom'
-import { settingsApi, mqttApi, spotifyApi, weatherApi, configApi, systemApi, devicesApi } from '../../lib/api.js'
+import {
+  settingsApi,
+  mqttApi,
+  spotifyApi,
+  mediaApi,
+  telegramApi,
+  agentsApi,
+  weatherApi,
+  configApi,
+  systemApi,
+  devicesApi,
+} from '../../lib/api.js'
 import { TIME_ZONES, TIME_CHIP_STYLES } from '../../components/ClockChip/ClockChip.jsx'
 import { useUIStore } from '../../stores/uiStore.js'
 import { LocationMapPicker } from '../../components/LocationMapPicker/LocationMapPicker.jsx'
@@ -30,6 +41,23 @@ const DEFAULTS = {
   mqtt_broker_url: 'mqtt://localhost:1883',
   spotify_client_id: '',
   spotify_client_secret: '',
+  media_active_mode: 'auto',
+  media_source_priority: 'webhook,homeassistant,spotify,lastfm,listenbrainz',
+  media_stale_timeout_sec: '300',
+  media_lastfm_enabled: '0',
+  media_lastfm_username: '',
+  media_lastfm_api_key: '',
+  media_listenbrainz_enabled: '0',
+  media_listenbrainz_username: '',
+  media_ha_enabled: '0',
+  media_ha_url: '',
+  media_ha_token: '',
+  media_ha_entities: '',
+  media_http_whitelist: '',
+  telegram_enabled: '0',
+  telegram_bot_token: '',
+  telegram_allowed_chat_ids: '',
+  agent_api_require_auth: '0',
   spatial_intro_enabled: 'true',
   advanced_mode: 'false',
   demo_mode: '0',
@@ -109,6 +137,21 @@ export function Settings() {
   const [showDemoModal, setShowDemoModal] = useState(false)
   const [spotifyConnected, setSpotifyConnected] = useState(false)
   const [copiedSpotifyUri, setCopiedSpotifyUri] = useState(false)
+  const [mediaTab, setMediaTab] = useState('spotify') // 'spotify' | 'homeassistant' | 'scrobble' | 'webhook'
+  const [mediaStatus, setMediaStatus] = useState(null)
+  const [mediaSyncing, setMediaSyncing] = useState(false)
+  const [showHaToken, setShowHaToken] = useState(false)
+  const [showLastfmKey, setShowLastfmKey] = useState(false)
+  const [haEntities, setHaEntities] = useState([])
+  const [haTesting, setHaTesting] = useState(false)
+  const [haTestError, setHaTestError] = useState(null)
+  const [copiedWebhookCurl, setCopiedWebhookCurl] = useState(false)
+  const [telegramStatus, setTelegramStatus] = useState(null)
+  const [showTelegramToken, setShowTelegramToken] = useState(false)
+  const [telegramTesting, setTelegramTesting] = useState(false)
+  const [telegramTestResult, setTelegramTestResult] = useState(null)
+  const [pairingCode, setPairingCode] = useState(null)
+  const [agentCatalog, setAgentCatalog] = useState({ mcpCount: 0, acpCount: 0 })
   const spotifyRedirectUri = typeof window !== 'undefined'
     ? (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
         ? `${window.location.origin}/api/spotify/callback`
@@ -173,8 +216,12 @@ export function Settings() {
     Promise.all([
       settingsApi.get(),
       spotifyApi.getStatus().catch(() => ({ connected: false })),
+      mediaApi.getStatus().catch(() => null),
+      telegramApi.getStatus().catch(() => null),
+      agentsApi.getMcpTools().catch(() => ({ tools: [] })),
+      agentsApi.getAcpAgents().catch(() => ({ agents: [] })),
       weatherApi.getCurrent().catch(() => ({ state: null, mappings: null }))
-    ]).then(([s, spot, weather]) => {
+    ]).then(([s, spot, mStat, tgStat, mcpRes, acpRes, weather]) => {
       setSettings({ ...DEFAULTS, ...s })
       if (s.advanced_mode !== undefined) {
         setAdvancedMode(s.advanced_mode === 'true')
@@ -183,6 +230,15 @@ export function Settings() {
         setDemoMode(true)
       }
       setSpotifyConnected(spot.connected)
+      if (mStat) setMediaStatus(mStat)
+      if (tgStat) {
+        setTelegramStatus(tgStat)
+        if (tgStat.pairingCodeActive) setPairingCode(tgStat.pairingCodeActive)
+      }
+      setAgentCatalog({
+        mcpCount: mcpRes?.count ?? mcpRes?.tools?.length ?? 0,
+        acpCount: acpRes?.agents?.length ?? 0,
+      })
       setWeatherData(weather.state)
       setCustomMappings(weather.mappings)
       setLoading(false)
@@ -1221,130 +1277,813 @@ export function Settings() {
 
         {/* Media Sync */}
         <section className={styles.section} aria-labelledby="media-heading">
-          <h2 id="media-heading" className={styles.sectionTitle}>Media Sync</h2>
-          <p className={styles.sectionDesc}>
-            Connect your Spotify account to automatically extract album art colors and sync them to your WLED devices. Requires a <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noreferrer" style={{ color: 'var(--accent-cyan)' }}>Spotify Developer App</a>.
-          </p>
-          <div style={{ background: '#12141d', padding: '1rem', borderRadius: '8px', fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1.5rem', border: '1px solid #2d3348' }}>
-            <h4 style={{ margin: '0 0 0.5rem 0', color: 'var(--text-primary)', fontSize: '0.95rem' }}>Spotify Dashboard Setup</h4>
-            <ol style={{ margin: 0, paddingLeft: '1.5rem', lineHeight: '1.5' }}>
-              <li style={{ marginBottom: '0.5rem' }}><strong>APIs/SDKs:</strong> Select <strong>Web API</strong>.</li>
-              <li style={{ marginBottom: '0.5rem' }}>
-                <strong>Website:</strong> Enter <code>https://wledashboard.com</code> or your domain (informational display metadata in Spotify portal).
-              </li>
-              <li>
-                <strong>Redirect URIs (Strict):</strong> Spotify strictly requires Redirect URIs to be secure (HTTPS) unless using <code>localhost</code>. 
-                Copy and paste the exact URL below into your Spotify Developer dashboard:
-                <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem', marginBottom: '0.5rem' }}>
-                  <input 
-                    readOnly 
-                    value={spotifyRedirectUri}
-                    style={{ flex: 1, background: '#1a1d29', border: '1px solid #2d3348', borderRadius: '4px', padding: '0.4rem 0.6rem', color: '#a5b4fc', fontFamily: 'monospace', fontSize: '0.8rem' }}
-                  />
-                  <button 
-                    type="button"
-                    onClick={async () => {
-                      const ok = await copyToClipboard(spotifyRedirectUri)
-                      if (ok) {
-                        setCopiedSpotifyUri(true)
-                        setTimeout(() => setCopiedSpotifyUri(false), 2000)
-                        addToast({ message: 'Redirect URI copied to clipboard!', type: 'success' })
-                      } else {
-                        addToast({ message: 'Failed to copy redirect URI', type: 'error' })
-                      }
-                    }}
-                    style={{ 
-                      background: copiedSpotifyUri ? '#10b981' : '#2d3348', 
-                      color: '#fff', 
-                      border: 'none', 
-                      borderRadius: '4px', 
-                      padding: '0 0.75rem', 
-                      cursor: 'pointer', 
-                      fontSize: '0.8rem',
-                      fontWeight: copiedSpotifyUri ? 'bold' : 'normal',
-                      transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-                      transform: copiedSpotifyUri ? 'scale(0.95)' : 'scale(1)'
-                    }}
-                  >
-                    {copiedSpotifyUri ? 'Copied ✓' : 'Copy'}
-                  </button>
-                </div>
-                {!(window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && (
-                  <div style={{ marginTop: '0.5rem', padding: '0.75rem', background: '#3f1616', border: '1px solid #7f1d1d', borderRadius: '6px', color: '#fca5a5', fontSize: '0.8rem' }}>
-                    <strong>Warning:</strong> You are accessing this dashboard via an insecure IP (<code>{window.location.hostname}</code>). Spotify will reject this IP. You must temporarily access the dashboard via <code>http://localhost:{window.location.port || '8301'}</code> (e.g. from the host machine or via SSH tunnel) to perform the initial Spotify connection, or set up a reverse proxy with HTTPS.
-                  </div>
-                )}
-                <div style={{ marginTop: '0.5rem', fontSize: '0.8rem' }}>
-                  Behind Cloudflare Tunnel or a reverse proxy? Read our <Link to="/guides?topic=cloudflare-tunnel-reverse-proxy" style={{ color: 'var(--accent-cyan)' }}>Remote Access &amp; Reverse Proxy Guide</Link>.
-                </div>
-              </li>
-            </ol>
+          <div className={styles.sectionHeaderRow}>
+            <h2 id="media-heading" className={styles.sectionTitle}>Media Sync</h2>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <span className={(advancedMode && mediaStatus?.security?.activeWhitelist?.length > 0) ? styles.securityPillWhitelist : styles.securityPillSafe}>
+                {(advancedMode && mediaStatus?.security?.activeWhitelist?.length > 0)
+                  ? `HTTPS + HTTP Whitelist (${mediaStatus.security.activeWhitelist.length})`
+                  : 'HTTPS-Only Security Enforced'}
+              </span>
+              <Link to="/guides?topic=multi-platform-media-sync" className={styles.guideLink}>
+                Setup Guide
+              </Link>
+            </div>
           </div>
+          <p className={styles.sectionDesc}>
+            Synchronize dynamic album artwork color palettes to WLED devices and groups across <strong>Spotify</strong>, <strong>Home Assistant Media Players</strong> (Apple Music/AirPlay, Amazon Echo, Google Cast, Sonos, TIDAL Connect), <strong>Last.fm / ListenBrainz</strong>, and the local <strong>Now Playing Webhook</strong>.
+            {advancedMode ? (
+              <> Manage HTTP whitelist origins on the <Link to="/advanced" className={styles.guideLink}>Advanced page</Link>.</>
+            ) : (
+              <> Outbound connections enforce HTTPS by default (enable Advanced Mode below to whitelist specific HTTP LAN origins).</>
+            )}
+          </p>
+
+          {/* Live Status Banner + Manual Sync */}
+          <div className={styles.nowPlayingBanner}>
+            <div className={styles.nowPlayingMeta}>
+              <span className={styles.nowPlayingTitle}>
+                {mediaStatus?.state?.is_playing
+                  ? `Playing via ${mediaStatus.state.source_label || mediaStatus.state.source}: ${mediaStatus.state.track_name}`
+                  : 'Media Sync Idle'}
+              </span>
+              <span className={styles.nowPlayingSub}>
+                {mediaStatus?.state?.is_playing
+                  ? `${mediaStatus.state.artist_name}${mediaStatus.state.device_name ? ` on ${mediaStatus.state.device_name}` : ''} • ${mediaStatus.targetCounts?.devices || 0} dev, ${mediaStatus.targetCounts?.groups || 0} grp synced`
+                  : `Configured targets: ${mediaStatus?.targetCounts?.devices || 0} devices, ${mediaStatus?.targetCounts?.groups || 0} groups`}
+              </span>
+            </div>
+            <button
+              type="button"
+              className={styles.syncNowBtn}
+              disabled={mediaSyncing}
+              onClick={async () => {
+                setMediaSyncing(true)
+                try {
+                  await mediaApi.syncNow()
+                  const updated = await mediaApi.getStatus()
+                  setMediaStatus(updated)
+                  addToast({ message: 'Media Sync refreshed across active sources', type: 'success' })
+                } catch (err) {
+                  addToast({ message: `Media sync failed: ${err.message}`, type: 'error' })
+                } finally {
+                  setMediaSyncing(false)
+                }
+              }}
+            >
+              {mediaSyncing ? 'Syncing...' : 'Sync Media Now'}
+            </button>
+          </div>
+
+          {/* Global Media Arbitration Controls */}
           <div className={styles.fields}>
             <SettingField
-              label="Spotify Client ID"
-              hint="Found in your Spotify Developer Dashboard"
-              id="spotify_client_id"
+              label="Active Source Arbitration"
+              hint="Auto uses priority order (Webhook > Home Assistant > Spotify > Last.fm > ListenBrainz), or pin a single provider"
+              id="media_active_mode"
             >
-              <TextInput
-                id="spotify_client_id"
-                value={settings.spotify_client_id || ''}
-                onChange={v => handleDebouncedChange('spotify_client_id', v)}
-                onBlur={() => handleBlur('spotify_client_id')}
-                placeholder="Enter Client ID"
-              />
+              <select
+                id="media_active_mode"
+                className={styles.selectInput}
+                value={settings.media_active_mode}
+                onChange={e => handleImmediateChange('media_active_mode', e.target.value)}
+              >
+                <option value="auto">Auto Priority (Recommended)</option>
+                <option value="spotify">Spotify Only</option>
+                <option value="homeassistant">Home Assistant Only</option>
+                <option value="lastfm">Last.fm Only</option>
+                <option value="listenbrainz">ListenBrainz Only</option>
+                <option value="webhook">Push Webhook Only</option>
+              </select>
             </SettingField>
 
             <SettingField
-              label="Spotify Client Secret"
-              hint="Found in your Spotify Developer Dashboard"
-              id="spotify_client_secret"
+              label="Webhook Stale Timeout"
+              hint="Automatically clear push webhook state if no update arrives within this window"
+              id="media_stale_timeout_sec"
             >
-              <TextInput
-                id="spotify_client_secret"
-                type="password"
-                value={settings.spotify_client_secret || ''}
-                onChange={v => handleDebouncedChange('spotify_client_secret', v)}
-                onBlur={() => handleBlur('spotify_client_secret')}
-                placeholder="Enter Client Secret"
+              <NumberInput
+                id="media_stale_timeout_sec"
+                value={settings.media_stale_timeout_sec}
+                onChange={v => handleDebouncedChange('media_stale_timeout_sec', v)}
+                onBlur={() => handleBlur('media_stale_timeout_sec')}
+                min={30}
+                max={3600}
+                step={30}
+                unit="sec"
               />
             </SettingField>
+          </div>
 
-            <div className={styles.mqttActionRow}>
-              {spotifyConnected ? (
-                <>
-                  <span style={{ color: 'var(--color-success, #10b981)', marginRight: '1rem', fontWeight: 600 }}>Spotify Connected ✓</span>
+          {/* Provider Configuration Tabs */}
+          <div className={styles.providerTabs} role="tablist" aria-label="Media Sync providers">
+            {[
+              { id: 'spotify', label: 'Spotify' },
+              { id: 'homeassistant', label: 'Home Assistant' },
+              { id: 'scrobble', label: 'Last.fm & ListenBrainz' },
+              { id: 'webhook', label: 'Push Webhook' },
+            ].map(tab => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={mediaTab === tab.id}
+                className={[styles.providerTabBtn, mediaTab === tab.id && styles.providerTabActive].filter(Boolean).join(' ')}
+                onClick={() => setMediaTab(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Tab 1: Spotify */}
+          {mediaTab === 'spotify' && (
+            <>
+              <div style={{ background: '#12141d', padding: '1rem', borderRadius: '8px', fontSize: '0.85rem', color: 'var(--text-secondary)', border: '1px solid #2d3348' }}>
+                <h4 style={{ margin: '0 0 0.5rem 0', color: 'var(--text-primary)', fontSize: '0.95rem' }}>Spotify Dashboard Setup</h4>
+                <ol style={{ margin: 0, paddingLeft: '1.5rem', lineHeight: '1.5' }}>
+                  <li style={{ marginBottom: '0.5rem' }}><strong>APIs/SDKs:</strong> Select <strong>Web API</strong>.</li>
+                  <li style={{ marginBottom: '0.5rem' }}>
+                    <strong>Website:</strong> Enter <code>https://wledashboard.com</code> or your domain (informational display metadata in Spotify portal).
+                  </li>
+                  <li>
+                    <strong>Redirect URIs (Strict):</strong> Spotify strictly requires Redirect URIs to be secure (HTTPS) unless using <code>localhost</code>.
+                    Copy and paste the exact URL below into your Spotify Developer dashboard:
+                    <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem', marginBottom: '0.5rem' }}>
+                      <input
+                        readOnly
+                        value={spotifyRedirectUri}
+                        style={{ flex: 1, background: '#1a1d29', border: '1px solid #2d3348', borderRadius: '4px', padding: '0.4rem 0.6rem', color: '#a5b4fc', fontFamily: 'monospace', fontSize: '0.8rem' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const ok = await copyToClipboard(spotifyRedirectUri)
+                          if (ok) {
+                            setCopiedSpotifyUri(true)
+                            setTimeout(() => setCopiedSpotifyUri(false), 2000)
+                            addToast({ message: 'Redirect URI copied to clipboard!', type: 'success' })
+                          } else {
+                            addToast({ message: 'Failed to copy redirect URI', type: 'error' })
+                          }
+                        }}
+                        style={{
+                          background: copiedSpotifyUri ? '#10b981' : '#2d3348',
+                          color: '#fff',
+                          border: 'none',
+                          borderRadius: '4px',
+                          padding: '0 0.75rem',
+                          cursor: 'pointer',
+                          fontSize: '0.8rem',
+                          fontWeight: copiedSpotifyUri ? 'bold' : 'normal',
+                          transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+                          transform: copiedSpotifyUri ? 'scale(0.95)' : 'scale(1)'
+                        }}
+                      >
+                        {copiedSpotifyUri ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
+                    {!(window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && (
+                      <div style={{ marginTop: '0.5rem', padding: '0.75rem', background: '#3f1616', border: '1px solid #7f1d1d', borderRadius: '6px', color: '#fca5a5', fontSize: '0.8rem' }}>
+                        <strong>Warning:</strong> You are accessing this dashboard via an insecure IP (<code>{window.location.hostname}</code>). Spotify will reject this IP. Temporarily access via <code>http://localhost:{window.location.port || '8301'}</code> or configure HTTPS.
+                      </div>
+                    )}
+                    <div style={{ marginTop: '0.5rem', fontSize: '0.8rem' }}>
+                      Behind Cloudflare Tunnel or a reverse proxy? Read our <Link to="/guides?topic=cloudflare-tunnel-reverse-proxy" style={{ color: 'var(--accent-cyan)' }}>Remote Access &amp; Reverse Proxy Guide</Link>.
+                    </div>
+                  </li>
+                </ol>
+              </div>
+              <div className={styles.fields}>
+                <SettingField
+                  label="Spotify Client ID"
+                  hint="Found in your Spotify Developer Dashboard"
+                  id="spotify_client_id"
+                >
+                  <TextInput
+                    id="spotify_client_id"
+                    value={settings.spotify_client_id || ''}
+                    onChange={v => handleDebouncedChange('spotify_client_id', v)}
+                    onBlur={() => handleBlur('spotify_client_id')}
+                    placeholder="Enter Client ID"
+                  />
+                </SettingField>
+
+                <SettingField
+                  label="Spotify Client Secret"
+                  hint="Found in your Spotify Developer Dashboard"
+                  id="spotify_client_secret"
+                >
+                  <TextInput
+                    id="spotify_client_secret"
+                    type="password"
+                    value={settings.spotify_client_secret || ''}
+                    onChange={v => handleDebouncedChange('spotify_client_secret', v)}
+                    onBlur={() => handleBlur('spotify_client_secret')}
+                    placeholder="Enter Client Secret"
+                  />
+                </SettingField>
+
+                <div className={styles.mqttActionRow}>
+                  {spotifyConnected ? (
+                    <>
+                      <span style={{ color: 'var(--color-success, #10b981)', marginRight: '1rem', fontWeight: 600 }}>Spotify Connected</span>
+                      <button
+                        type="button"
+                        className={styles.secondaryBtn}
+                        onClick={async () => {
+                          try {
+                            await spotifyApi.disconnect()
+                            setSpotifyConnected(false)
+                            addToast({ message: 'Spotify disconnected', type: 'success' })
+                          } catch {
+                            addToast({ message: 'Failed to disconnect', type: 'error' })
+                          }
+                        }}
+                      >
+                        Disconnect
+                      </button>
+                    </>
+                  ) : (
+                    <a
+                      href={`/api/spotify/login?redirect_uri=${encodeURIComponent(spotifyRedirectUri)}`}
+                      className={styles.secondaryBtn}
+                      style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}
+                      onClick={(e) => {
+                        if (!settings.spotify_client_id || !settings.spotify_client_secret) {
+                          e.preventDefault()
+                          addToast({ message: 'Please enter your Spotify Client ID and Secret first!', type: 'error' })
+                        }
+                      }}
+                    >
+                      Connect to Spotify
+                    </a>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* Tab 2: Home Assistant media_player (Phase 2) */}
+          {mediaTab === 'homeassistant' && (
+            <div className={styles.fields}>
+              <div className={styles.infoBox}>
+                <strong>Smart Speaker &amp; TV Coverage (Apple Music, Amazon Music, YouTube Music, Pandora, TIDAL):</strong>
+                <span>Poll any Home Assistant <code>media_player.*</code> entity (Apple TV, HomePod, Sonos, Echo, Chromecast, Music Assistant). Enforces HTTPS by default; to poll a local <code>http://</code> Home Assistant address, enable <strong>Advanced Mode</strong> and add its exact origin under <strong>Advanced &gt; Outbound Media Security</strong>.</span>
+              </div>
+
+              <SettingField
+                label="Enable Home Assistant Media Sync"
+                hint="Read active track metadata and album artwork from Home Assistant media_player entities"
+                id="media_ha_enabled"
+              >
+                <Toggle
+                  id="media_ha_enabled"
+                  checked={settings.media_ha_enabled === '1'}
+                  onChange={val => handleImmediateChange('media_ha_enabled', val ? '1' : '0')}
+                />
+              </SettingField>
+
+              <SettingField
+                label="Home Assistant Server URL"
+                hint="HTTPS origin recommended (e.g. https://ha.yourdomain.com). Local HTTP requires Advanced Mode whitelist."
+                id="media_ha_url"
+              >
+                <TextInput
+                  id="media_ha_url"
+                  value={settings.media_ha_url || ''}
+                  onChange={v => handleDebouncedChange('media_ha_url', v)}
+                  onBlur={() => handleBlur('media_ha_url')}
+                  placeholder="https://homeassistant.yourdomain.com"
+                />
+              </SettingField>
+
+              <SettingField
+                label="Long-Lived Access Token"
+                hint="Create under your Home Assistant Profile > Security > Long-Lived Access Tokens"
+                id="media_ha_token"
+              >
+                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                  <input
+                    id="media_ha_token"
+                    type={showHaToken ? 'text' : 'password'}
+                    value={settings.media_ha_token || ''}
+                    onChange={e => handleDebouncedChange('media_ha_token', e.target.value)}
+                    onBlur={() => handleBlur('media_ha_token')}
+                    placeholder="Paste HA Long-Lived Token"
+                    className={styles.textInput}
+                  />
+                  <button
+                    type="button"
+                    className={styles.secondaryBtn}
+                    style={{ padding: '0 0.75rem' }}
+                    onClick={() => setShowHaToken(v => !v)}
+                  >
+                    {showHaToken ? 'Hide' : 'Reveal'}
+                  </button>
+                </div>
+              </SettingField>
+
+              <SettingField
+                label="Monitored Media Player Entities"
+                hint="Comma-separated media_player IDs, or leave empty to auto-detect any playing player"
+                id="media_ha_entities"
+              >
+                <TextInput
+                  id="media_ha_entities"
+                  value={settings.media_ha_entities || ''}
+                  onChange={v => handleDebouncedChange('media_ha_entities', v)}
+                  onBlur={() => handleBlur('media_ha_entities')}
+                  placeholder="media_player.living_room_sonos, media_player.apple_tv"
+                />
+              </SettingField>
+
+              <div className={styles.mqttActionRow} style={{ gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className={styles.secondaryBtn}
+                  disabled={haTesting}
+                  onClick={async () => {
+                    setHaTesting(true)
+                    setHaTestError(null)
+                    try {
+                      const res = await mediaApi.testHa({
+                        url: settings.media_ha_url,
+                        token: settings.media_ha_token,
+                      })
+                      setHaEntities(res.entities || [])
+                      addToast({
+                        message: `Connected to Home Assistant: found ${res.entities?.length || 0} media_player entities`,
+                        type: 'success',
+                      })
+                    } catch (err) {
+                      setHaTestError(err.message)
+                      addToast({ message: err.message, type: 'error' })
+                    } finally {
+                      setHaTesting(false)
+                    }
+                  }}
+                >
+                  {haTesting ? 'Testing...' : 'Test & Discover Players'}
+                </button>
+                {haTestError && (
+                  <span className={styles.statusPillWarn}>{haTestError}</span>
+                )}
+              </div>
+
+              {haEntities.length > 0 && (
+                <div className={styles.haEntityGrid} role="group" aria-label="Discovered Home Assistant media players">
+                  {haEntities.map(ent => {
+                    const selectedList = String(settings.media_ha_entities || '').split(',').map(s => s.trim()).filter(Boolean)
+                    const checked = selectedList.includes(ent.entity_id)
+                    return (
+                      <label key={ent.entity_id} className={styles.haEntityRow}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => {
+                              const next = checked
+                                ? selectedList.filter(id => id !== ent.entity_id)
+                                : [...selectedList, ent.entity_id]
+                              handleImmediateChange('media_ha_entities', next.join(', '))
+                            }}
+                          />
+                          <span>
+                            <strong>{ent.friendly_name}</strong> <code>({ent.entity_id})</code>
+                          </span>
+                        </div>
+                        <span className={ent.state === 'playing' ? styles.statusPillOk : styles.idleText}>
+                          {ent.state === 'playing' && ent.media_title ? `Playing: ${ent.media_title}` : ent.state}
+                        </span>
+                      </label>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Tab 3: Last.fm & ListenBrainz */}
+          {mediaTab === 'scrobble' && (
+            <div className={styles.fields}>
+              <div className={styles.infoBox}>
+                <strong>Cross-Platform Scrobble Sync (HTTPS):</strong>
+                <span>Works cleanly behind firewalls without OAuth redirects. TIDAL includes native Last.fm scrobbling; Apple Music, YouTube Music, Amazon Music, and Pandora work via Web Scrobbler, Pano Scrobbler, or Marvis. When scrobble sources omit album art, WLEDashboard fetches HTTPS artwork automatically.</span>
+              </div>
+
+              <SettingField
+                label="Enable Last.fm Now Playing"
+                hint="Polls user.getRecentTracks every 6s over HTTPS"
+                id="media_lastfm_enabled"
+              >
+                <Toggle
+                  id="media_lastfm_enabled"
+                  checked={settings.media_lastfm_enabled === '1'}
+                  onChange={val => handleImmediateChange('media_lastfm_enabled', val ? '1' : '0')}
+                />
+              </SettingField>
+
+              <SettingField
+                label="Last.fm Username"
+                hint="Public Last.fm profile username"
+                id="media_lastfm_username"
+              >
+                <TextInput
+                  id="media_lastfm_username"
+                  value={settings.media_lastfm_username || ''}
+                  onChange={v => handleDebouncedChange('media_lastfm_username', v)}
+                  onBlur={() => handleBlur('media_lastfm_username')}
+                  placeholder="username"
+                />
+              </SettingField>
+
+              <SettingField
+                label="Last.fm API Key"
+                hint="Create a free API account at last.fm/api/account/create"
+                id="media_lastfm_api_key"
+              >
+                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                  <input
+                    id="media_lastfm_api_key"
+                    type={showLastfmKey ? 'text' : 'password'}
+                    value={settings.media_lastfm_api_key || ''}
+                    onChange={e => handleDebouncedChange('media_lastfm_api_key', e.target.value)}
+                    onBlur={() => handleBlur('media_lastfm_api_key')}
+                    placeholder="32-char Last.fm API key"
+                    className={styles.textInput}
+                  />
+                  <button
+                    type="button"
+                    className={styles.secondaryBtn}
+                    style={{ padding: '0 0.75rem' }}
+                    onClick={() => setShowLastfmKey(v => !v)}
+                  >
+                    {showLastfmKey ? 'Hide' : 'Reveal'}
+                  </button>
+                </div>
+              </SettingField>
+
+              <SettingField
+                label="Enable ListenBrainz Playing-Now"
+                hint="Open-source scrobbling with zero API key needed"
+                id="media_listenbrainz_enabled"
+              >
+                <Toggle
+                  id="media_listenbrainz_enabled"
+                  checked={settings.media_listenbrainz_enabled === '1'}
+                  onChange={val => handleImmediateChange('media_listenbrainz_enabled', val ? '1' : '0')}
+                />
+              </SettingField>
+
+              <SettingField
+                label="ListenBrainz Username"
+                hint="Your ListenBrainz handle"
+                id="media_listenbrainz_username"
+              >
+                <TextInput
+                  id="media_listenbrainz_username"
+                  value={settings.media_listenbrainz_username || ''}
+                  onChange={v => handleDebouncedChange('media_listenbrainz_username', v)}
+                  onBlur={() => handleBlur('media_listenbrainz_username')}
+                  placeholder="listenbrainz-user"
+                />
+              </SettingField>
+            </div>
+          )}
+
+          {/* Tab 4: Push Webhook */}
+          {mediaTab === 'webhook' && (
+            <div className={styles.fields}>
+              <div className={styles.infoBox}>
+                <strong>Direct Push Webhook (Browser Extension / OS Bridge / Scripts):</strong>
+                <span>Send authenticated track updates directly to <code>POST {window.location.origin}/api/media/now-playing</code> using your Long-Lived API Token. Supports <code>album_art_url</code> (HTTPS-only unless whitelisted in Advanced Mode) or inline <code>album_art_data</code> base64 data URI.</span>
+              </div>
+
+              <div className={styles.codeBlockBox}>
+                <pre className={styles.codePre}>{`curl -X POST ${window.location.origin}/api/media/now-playing \\
+  -H "Authorization: Bearer YOUR_API_TOKEN" \\
+  -H "Content-Type: application/json" \\
+  -d '{"is_playing":true,"title":"Midnight City","artist":"M83","source":"Apple Music Web"}'`}</pre>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className={styles.secondaryBtn}
+                    onClick={async () => {
+                      const snippet = `curl -X POST ${window.location.origin}/api/media/now-playing -H "Authorization: Bearer ${settings.api_token || 'YOUR_API_TOKEN'}" -H "Content-Type: application/json" -d '{"is_playing":true,"title":"Midnight City","artist":"M83","source":"Apple Music Web"}'`
+                      const ok = await copyToClipboard(snippet)
+                      if (ok) {
+                        setCopiedWebhookCurl(true)
+                        setTimeout(() => setCopiedWebhookCurl(false), 2000)
+                        addToast({ message: 'Webhook curl command copied to clipboard', type: 'success' })
+                      }
+                    }}
+                  >
+                    {copiedWebhookCurl ? 'Copied' : 'Copy Curl Example'}
+                  </button>
                   <button
                     type="button"
                     className={styles.secondaryBtn}
                     onClick={async () => {
                       try {
-                        await spotifyApi.disconnect()
-                        setSpotifyConnected(false)
-                        addToast({ message: 'Spotify disconnected', type: 'success' })
+                        await mediaApi.clearNowPlaying()
+                        const updated = await mediaApi.getStatus()
+                        setMediaStatus(updated)
+                        addToast({ message: 'Cleared active webhook playback state', type: 'info' })
                       } catch {
-                        addToast({ message: 'Failed to disconnect', type: 'error' })
+                        addToast({ message: 'Failed to clear webhook state', type: 'error' })
                       }
                     }}
                   >
-                    Disconnect
+                    Clear Active Webhook
                   </button>
-                </>
-              ) : (
-                <a
-                  href={`/api/spotify/login?redirect_uri=${encodeURIComponent(spotifyRedirectUri)}`}
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* Telegram Mobile Chat Integration */}
+        <section className={styles.section} aria-labelledby="telegram-heading">
+          <div className={styles.sectionHeaderRow}>
+            <h2 id="telegram-heading" className={styles.sectionTitle}>Telegram Mobile Chat</h2>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <span className={telegramStatus?.running ? styles.statusPillOk : styles.statusPillWarn}>
+                {telegramStatus?.running
+                  ? `Bot Running${telegramStatus.botUsername ? ` (@${telegramStatus.botUsername})` : ''}`
+                  : (telegramStatus?.enabled ? 'Waiting for Token' : 'Disabled')}
+              </span>
+              <Link to="/guides?topic=telegram-mobile-chat" className={styles.guideLink}>
+                Bot Setup Guide
+              </Link>
+            </div>
+          </div>
+          <p className={styles.sectionDesc}>
+            Chat with WLEDashboard from anywhere on your phone without exposing inbound firewall ports. Uses outbound Telegram HTTPS long-polling with strict Chat ID allowlist verification.
+          </p>
+
+          <div className={styles.fields}>
+            <SettingField
+              label="Enable Telegram Chat Bot"
+              hint="Maintains an outbound-only long-poll connection to api.telegram.org when a valid token is set"
+              id="telegram_enabled"
+            >
+              <Toggle
+                id="telegram_enabled"
+                checked={settings.telegram_enabled === '1'}
+                onChange={async (val) => {
+                  handleImmediateChange('telegram_enabled', val ? '1' : '0')
+                  try {
+                    const st = await telegramApi.configure({
+                      enabled: val,
+                      bot_token: settings.telegram_bot_token,
+                      allowed_chat_ids: settings.telegram_allowed_chat_ids,
+                    })
+                    setTelegramStatus(st)
+                  } catch {}
+                }}
+              />
+            </SettingField>
+
+            <SettingField
+              label="Telegram Bot Token"
+              hint="Obtained from @BotFather on Telegram"
+              id="telegram_bot_token"
+            >
+              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                <input
+                  id="telegram_bot_token"
+                  type={showTelegramToken ? 'text' : 'password'}
+                  value={settings.telegram_bot_token || ''}
+                  onChange={e => setSettings(s => ({ ...s, telegram_bot_token: e.target.value }))}
+                  placeholder="123456:ABC-DEF..."
+                  className={styles.textInput}
+                />
+                <button
+                  type="button"
                   className={styles.secondaryBtn}
-                  style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}
-                  onClick={(e) => {
-                    if (!settings.spotify_client_id || !settings.spotify_client_secret) {
-                      e.preventDefault()
-                      addToast({ message: 'Please enter your Spotify Client ID and Secret first!', type: 'error' })
-                    }
+                  style={{ padding: '0 0.75rem' }}
+                  onClick={() => setShowTelegramToken(v => !v)}
+                >
+                  {showTelegramToken ? 'Hide' : 'Reveal'}
+                </button>
+              </div>
+            </SettingField>
+
+            <SettingField
+              label="Allowed Chat IDs"
+              hint="Comma-separated numeric Telegram Chat IDs allowed to control lights (or pair via /pair below)"
+              id="telegram_allowed_chat_ids"
+            >
+              <TextInput
+                id="telegram_allowed_chat_ids"
+                value={settings.telegram_allowed_chat_ids || ''}
+                onChange={v => setSettings(s => ({ ...s, telegram_allowed_chat_ids: v }))}
+                placeholder="e.g. 987654321"
+              />
+            </SettingField>
+
+            <div className={styles.mqttActionRow} style={{ gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
+              <button
+                type="button"
+                className={styles.syncNowBtn}
+                onClick={async () => {
+                  try {
+                    const st = await telegramApi.configure({
+                      enabled: settings.telegram_enabled === '1',
+                      bot_token: settings.telegram_bot_token,
+                      allowed_chat_ids: settings.telegram_allowed_chat_ids,
+                    })
+                    setTelegramStatus(st)
+                    addToast({ message: 'Telegram bot configuration applied', type: 'success' })
+                  } catch (err) {
+                    addToast({ message: `Failed to save Telegram config: ${err.message}`, type: 'error' })
+                  }
+                }}
+              >
+                Save &amp; Apply Bot Config
+              </button>
+
+              <button
+                type="button"
+                className={styles.secondaryBtn}
+                disabled={telegramTesting}
+                onClick={async () => {
+                  setTelegramTesting(true)
+                  setTelegramTestResult(null)
+                  try {
+                    const res = await telegramApi.testConnection(settings.telegram_bot_token)
+                    setTelegramTestResult(res)
+                    addToast({ message: `Verified Telegram bot @${res.bot?.username}`, type: 'success' })
+                    const st = await telegramApi.getStatus()
+                    setTelegramStatus(st)
+                  } catch (err) {
+                    setTelegramTestResult({ ok: false, error: err.message })
+                    addToast({ message: err.message, type: 'error' })
+                  } finally {
+                    setTelegramTesting(false)
+                  }
+                }}
+              >
+                {telegramTesting ? 'Testing...' : 'Test Bot Connection'}
+              </button>
+
+              <button
+                type="button"
+                className={styles.secondaryBtn}
+                onClick={async () => {
+                  try {
+                    const codeObj = await telegramApi.generatePairingCode()
+                    setPairingCode(codeObj)
+                    addToast({ message: `Generated 6-digit pairing code: ${codeObj.code}`, type: 'info' })
+                  } catch (err) {
+                    addToast({ message: `Failed to generate pairing code: ${err.message}`, type: 'error' })
+                  }
+                }}
+              >
+                Generate Pairing Code
+              </button>
+
+              <button
+                type="button"
+                className={styles.secondaryBtn}
+                onClick={async () => {
+                  try {
+                    const res = await telegramApi.sendTest()
+                    addToast({ message: `Sent test message to ${res.sent} Telegram chat(s)`, type: 'success' })
+                  } catch (err) {
+                    addToast({ message: err.message, type: 'error' })
+                  }
+                }}
+              >
+                Send Test Message
+              </button>
+            </div>
+
+            {telegramTestResult && (
+              <div className={styles.infoBox}>
+                {telegramTestResult.ok
+                  ? `Connected cleanly as @${telegramTestResult.bot?.username} (${telegramTestResult.bot?.first_name}).`
+                  : `Connection error: ${telegramTestResult.error}`}
+              </div>
+            )}
+
+            {pairingCode && (
+              <div className={styles.pairingBox}>
+                <div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '2px' }}>
+                    Send <code>/pair {pairingCode.code}</code> to your bot on Telegram (expires {new Date(pairingCode.expires_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}):
+                  </div>
+                  <div className={styles.pairingCode}>{pairingCode.code}</div>
+                </div>
+                <button
+                  type="button"
+                  className={styles.secondaryBtn}
+                  onClick={async () => {
+                    const ok = await copyToClipboard(`/pair ${pairingCode.code}`)
+                    if (ok) addToast({ message: 'Copied /pair command to clipboard', type: 'success' })
                   }}
                 >
-                  Connect to Spotify
-                </a>
-              )}
+                  Copy /pair Command
+                </button>
+              </div>
+            )}
+
+            {telegramStatus?.pendingChats?.length > 0 && (
+              <div className={styles.pendingChatList}>
+                <span className={styles.fieldLabel}>Pending Chat Pairing Requests</span>
+                {telegramStatus.pendingChats.map(pc => (
+                  <div key={pc.chat_id} className={styles.pendingChatCard}>
+                    <div style={{ fontSize: '0.82rem' }}>
+                      <strong>{pc.first_name || pc.username || 'Telegram User'}</strong>{' '}
+                      <code>(ID: {pc.chat_id})</code>
+                      {pc.last_message ? ` • Last message: "${pc.last_message}"` : ''}
+                    </div>
+                    <div style={{ display: 'flex', gap: '6px' }}>
+                      <button
+                        type="button"
+                        className={styles.syncNowBtn}
+                        onClick={async () => {
+                          const st = await telegramApi.approveChat(pc.chat_id)
+                          setTelegramStatus(st)
+                          setSettings(s => ({ ...s, telegram_allowed_chat_ids: st.allowedChatIds.join(', ') }))
+                          addToast({ message: `Approved Telegram Chat ID ${pc.chat_id}`, type: 'success' })
+                        }}
+                      >
+                        Approve
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.secondaryBtn}
+                        onClick={async () => {
+                          const st = await telegramApi.removeChat(pc.chat_id)
+                          setTelegramStatus(st)
+                        }}
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* AI Agents: MCP & ACP Capabilities */}
+        <section className={styles.section} aria-labelledby="agents-heading">
+          <div className={styles.sectionHeaderRow}>
+            <h2 id="agents-heading" className={styles.sectionTitle}>AI Agents (MCP &amp; ACP)</h2>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <span className={styles.securityPillSafe}>
+                {agentCatalog.mcpCount} MCP Tools &bull; {agentCatalog.acpCount} ACP Agents
+              </span>
+              <Link to="/guides?topic=mcp-acp-agent-integrations" className={styles.guideLink}>
+                MCP &amp; ACP Guide
+              </Link>
+            </div>
+          </div>
+          <p className={styles.sectionDesc}>
+            Control devices, groups, 3D rooms, routines, Virtual Strips, Media Sync, Weather Sync, and Telegram notifications from AI desktop assistants (Claude, Cursor, VS Code) over <strong>MCP</strong> or multi-agent REST/SSE workflows over <strong>ACP</strong>.
+          </p>
+
+          <div className={styles.fields}>
+            <SettingField
+              label="Require API Token for MCP & ACP Execution"
+              hint="When enabled, MCP SSE/messages and ACP /runs require Authorization: Bearer <API Token> or X-API-Key"
+              id="agent_api_require_auth"
+            >
+              <Toggle
+                id="agent_api_require_auth"
+                checked={settings.agent_api_require_auth === '1'}
+                onChange={val => handleImmediateChange('agent_api_require_auth', val ? '1' : '0')}
+              />
+            </SettingField>
+
+            <div className={styles.endpointList}>
+              {[
+                { label: 'MCP SSE Endpoint', url: `${window.location.origin}/api/mcp/sse` },
+                { label: 'MCP Tool Catalog', url: `${window.location.origin}/api/mcp/tools` },
+                { label: 'ACP Agent Manifests', url: `${window.location.origin}/api/acp/agents` },
+                { label: 'ACP Run Execution', url: `${window.location.origin}/api/acp/runs` },
+              ].map(ep => (
+                <div key={ep.label} className={styles.endpointRow}>
+                  <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                    <strong style={{ color: 'var(--text-primary)' }}>{ep.label}:</strong> <code>{ep.url}</code>
+                  </span>
+                  <button
+                    type="button"
+                    className={styles.secondaryBtn}
+                    style={{ height: '28px', padding: '0 10px', fontSize: '0.75rem' }}
+                    onClick={async () => {
+                      const ok = await copyToClipboard(ep.url)
+                      if (ok) addToast({ message: `Copied ${ep.label}`, type: 'success' })
+                    }}
+                  >
+                    Copy
+                  </button>
+                </div>
+              ))}
             </div>
           </div>
         </section>
@@ -2215,7 +2954,7 @@ function TextInput({ id, value, onChange, onBlur, placeholder, type = "text" }) 
         onChange={e => onChange(e.target.value)}
         onBlur={onBlur}
         placeholder={placeholder}
-        className={styles.numberInputField}
+        className={styles.textInput}
       />
     </div>
   )

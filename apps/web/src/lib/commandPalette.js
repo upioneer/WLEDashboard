@@ -11,9 +11,9 @@ export const NAV_PAGES = [
   { id: 'nav-studio', label: 'Studio', path: '/studio', keywords: 'effects timelines matrix 3d objects marquee palette' },
   { id: 'nav-strips', label: 'Virtual Strips', path: '/strips', keywords: 'ddp stitch multi-controller continuous' },
   { id: 'nav-devices', label: 'Device Manager', path: '/devices', keywords: 'discovery add remove ips firmware' },
-  { id: 'nav-guides', label: 'Guides & Docs', path: '/guides', keywords: 'knowledgebase documentation help setup' },
-  { id: 'nav-settings', label: 'Settings', path: '/settings', keywords: 'appearance theme preferences backup mqtt' },
-  { id: 'nav-advanced', label: 'Advanced', path: '/advanced', keywords: 'diagnostics system api logs', requiresAdvanced: true },
+  { id: 'nav-guides', label: 'Guides & Docs', path: '/guides', keywords: 'knowledgebase documentation help setup media telegram mcp acp' },
+  { id: 'nav-settings', label: 'Settings', path: '/settings', keywords: 'appearance theme preferences backup mqtt media sync spotify lastfm listenbrainz webhook homeassistant telegram bot mcp acp' },
+  { id: 'nav-advanced', label: 'Advanced', path: '/advanced', keywords: 'diagnostics system api logs whitelist http security media', requiresAdvanced: true },
 ]
 
 function matchesQuery(q, fields) {

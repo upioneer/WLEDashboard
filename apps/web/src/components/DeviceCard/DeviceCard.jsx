@@ -844,12 +844,12 @@ export function DeviceCard({
                   const nextSync = device.spotify_sync_enabled ? 0 : 1
                   try {
                     await updateDevice(device.id, { spotify_sync_enabled: nextSync })
-                    addToast({ message: `Spotify Sync ${nextSync ? 'Enabled' : 'Disabled'}`, type: 'success' })
+                    addToast({ message: `Media Sync ${nextSync ? 'Enabled' : 'Disabled'}`, type: 'success' })
                   } catch (err) {
-                    addToast({ message: 'Failed to update Spotify sync', type: 'error' })
+                    addToast({ message: 'Failed to update Media Sync', type: 'error' })
                   }
                 }}
-                title={isOnline ? "Toggle Spotify Sync" : "Device unreachable"}
+                title={isOnline ? "Toggle Media Sync" : "Device unreachable"}
                 aria-disabled={!isOnline}
               >
                 Sync

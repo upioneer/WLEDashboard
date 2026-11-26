@@ -12,13 +12,18 @@ import {
 // ─── Validation Schemas ───────────────────────────────────────────────────────
 
 const GroupTypeSchema = z.enum(['zone', 'scene', 'sync', 'custom'])
+const BoolOrIntFlag = z.union([
+  z.number().int().min(0).max(1),
+  z.boolean().transform(v => v ? 1 : 0),
+])
 
 const CreateGroupSchema = z.object({
   name: z.string().min(1).max(64).trim(),
   type: GroupTypeSchema.optional().default('custom'),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional().default('#8b5cf6'),
-  spotify_sync_enabled: z.union([z.number().int().min(0).max(1), z.boolean().transform(v => v ? 1 : 0)]).optional().default(0),
-  weather_sync_enabled: z.union([z.number().int().min(0).max(1), z.boolean().transform(v => v ? 1 : 0)]).optional().default(0),
+  spotify_sync_enabled: BoolOrIntFlag.optional(),
+  media_sync_enabled: BoolOrIntFlag.optional(),
+  weather_sync_enabled: BoolOrIntFlag.optional().default(0),
   device_ids: z.array(z.string()).optional().default([]),
   child_group_ids: z.array(z.string()).optional().default([]),
 })
@@ -28,8 +33,9 @@ const UpdateGroupSchema = z.object({
   type: GroupTypeSchema.optional(),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
   sort_order: z.number().int().min(0).optional(),
-  spotify_sync_enabled: z.union([z.number().int().min(0).max(1), z.boolean().transform(v => v ? 1 : 0)]).optional(),
-  weather_sync_enabled: z.union([z.number().int().min(0).max(1), z.boolean().transform(v => v ? 1 : 0)]).optional(),
+  spotify_sync_enabled: BoolOrIntFlag.optional(),
+  media_sync_enabled: BoolOrIntFlag.optional(),
+  weather_sync_enabled: BoolOrIntFlag.optional(),
   device_ids: z.array(z.string()).optional(),
   child_group_ids: z.array(z.string()).optional(),
 })

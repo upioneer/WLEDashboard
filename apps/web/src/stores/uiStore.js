@@ -90,9 +90,11 @@ export const useUIStore = create((set, get) => ({
   clockSettings: { enabled: true, style: 'compact', timeZone: 'local' },
   setClockSettings: (patch) => set(s => ({ clockSettings: { ...s.clockSettings, ...patch } })),
 
-  // ── Spotify State ───────────────────────────────────────────────────────────
+  // ── Media Sync State (Multi-Platform + Spotify Backward Compatible) ────────
   spotifyState: { is_playing: false },
-  setSpotifyState: (state) => set({ spotifyState: state }),
+  mediaState: { is_playing: false },
+  setSpotifyState: (state) => set({ spotifyState: state, mediaState: state }),
+  setMediaState: (state) => set({ spotifyState: state, mediaState: state }),
 
   // ── Weather State ───────────────────────────────────────────────────────────
   weatherState: null,

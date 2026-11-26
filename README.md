@@ -186,7 +186,7 @@ Build schedules and multi step routines targeting Solid Colors, named WLED Effec
 
 ### Global Command & Knowledgebase Palette
 
-Press Ctrl+K anywhere in the application to jump directly to devices, toggle Virtual Strips, play Studio timelines, navigate routes, or query all 11 built in Knowledgebase guides. Operational commands always rank above documentation matches, and the modal toggle lets you include or exclude documentation results live.
+Press Ctrl+K anywhere in the application to jump directly to devices, toggle Virtual Strips, play Studio timelines, navigate routes, or query all 14 built in Knowledgebase guides. Operational commands always rank above documentation matches, and the modal toggle lets you include or exclude documentation results live.
 
 ![Global Command and Knowledgebase Palette](project_details/changelog/v1.0.0/screenshots/command-palette-ctrl-k.png)
 
@@ -201,6 +201,30 @@ Keep device cards uncluttered with 6 customizable quick select swatches plus a s
 Switch between a restrained neutral corporate workspace or opt in live color perimeter rings and ambient card gradients inside Settings. Configure optical pixel strip animations, edit or reset the shared 6 slot card color palette, set IP chip click actions, and control Knowledgebase indexing for global search.
 
 ![Corporate Clean Appearance and Command Settings](project_details/changelog/v1.0.0/screenshots/settings-appearance-command.png)
+
+### Multi Platform Media Sync
+
+Synchronize real time album artwork color palettes across Spotify, Home Assistant Media Players (covering Apple Music AirPlay, Amazon Echo, Google Cast, Sonos, and TIDAL Connect), Last.fm, ListenBrainz, and an authenticated local Now Playing push webhook with priority arbitration and automatic HTTPS artwork fallback.
+
+![Multi Platform Media Sync](project_details/changelog/v1.1.0/screenshots/settings-media-sync.png)
+
+### Telegram Mobile Chat & AI Agents (MCP & ACP)
+
+Control lights, groups, 3D spatial rooms, routines, and Virtual Strips from mobile using an outbound long polled Telegram bot with 6 digit pairing codes and Chat ID allowlists, or integrate AI assistants across 24 MCP tools and REST/SSE ACP agents.
+
+![Telegram Mobile Chat and AI Agents](project_details/changelog/v1.1.0/screenshots/settings-telegram-agents.png)
+
+### Outbound Media Security & HTTP Whitelist
+
+Enforce HTTPS only outbound artwork and server fetches by default with SSRF protection, while granting Advanced Mode administrators an explicit origin allowlist under Diagnostics for trusted LAN HTTP endpoints.
+
+![Outbound Media Security and HTTP Whitelist](project_details/changelog/v1.1.0/screenshots/advanced-http-whitelist.png)
+
+### Expanded Media & Agent Documentation Hub
+
+Browse step by step setup guides covering Multi Platform Media Sync platform routing, Telegram BotFather mobile pairing, and MCP and ACP endpoint automation directly inside the searchable Documentation Hub.
+
+![Expanded Media and Agent Documentation Hub](project_details/changelog/v1.1.0/screenshots/guides-media-agents.png)
 
 ---
 

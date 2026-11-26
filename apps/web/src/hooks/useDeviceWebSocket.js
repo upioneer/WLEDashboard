@@ -62,8 +62,8 @@ export function useDeviceWebSocket() {
             const msg = JSON.parse(event.data)
             if (msg.type === 'state_update') {
               patchLiveState(msg.deviceId, msg.state)
-            } else if (msg.type === 'spotify_update') {
-              useUIStore.getState().setSpotifyState(msg.state)
+            } else if (msg.type === 'media_update' || msg.type === 'spotify_update') {
+              useUIStore.getState().setMediaState(msg.state)
             } else if (msg.type === 'weather_update') {
               useUIStore.getState().setWeatherState(msg.state)
             } else if (msg.type === 'strip_update') {

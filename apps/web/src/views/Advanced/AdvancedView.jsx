@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { systemApi, settingsApi } from '../../lib/api.js'
+import { systemApi, settingsApi, mediaApi } from '../../lib/api.js'
 import { useUIStore } from '../../stores/uiStore.js'
 import styles from './AdvancedView.module.css'
 
@@ -17,6 +17,9 @@ export function AdvancedView() {
   const [autoRefresh, setAutoRefresh] = useState(true)
   const [customSubnets, setCustomSubnets] = useState('')
   const [savingSubnets, setSavingSubnets] = useState(false)
+  const [httpWhitelist, setHttpWhitelist] = useState('')
+  const [whitelistCheck, setWhitelistCheck] = useState({ valid: [], invalid: [] })
+  const [savingWhitelist, setSavingWhitelist] = useState(false)
 
   // Modals for destructive actions
   const [showSpatialModal, setShowSpatialModal] = useState(false)
@@ -26,14 +29,43 @@ export function AdvancedView() {
 
   const refreshTimer = useRef(null)
 
-  // ── Fetch Discovery Scope Settings ──────────────────────────────────────────
+  // ── Fetch Discovery Scope & Outbound HTTP Whitelist Settings ────────────────
   useEffect(() => {
     settingsApi.get().then(s => {
       if (s?.custom_discovery_subnets) {
         setCustomSubnets(s.custom_discovery_subnets)
       }
+      if (s?.media_http_whitelist !== undefined) {
+        setHttpWhitelist(s.media_http_whitelist)
+        mediaApi.validateWhitelist(s.media_http_whitelist).then(setWhitelistCheck).catch(() => {})
+      }
     }).catch(() => {})
   }, [])
+
+  const handleSaveWhitelist = async (e) => {
+    e.preventDefault()
+    setSavingWhitelist(true)
+    try {
+      const check = await mediaApi.validateWhitelist(httpWhitelist)
+      setWhitelistCheck(check)
+      await settingsApi.update({ media_http_whitelist: httpWhitelist.trim() })
+      if (check.invalid?.length > 0) {
+        addToast({
+          message: `Saved whitelist (${check.valid.length} active, ${check.invalid.length} ignored invalid entries)`,
+          type: 'info',
+        })
+      } else {
+        addToast({
+          message: `Outbound HTTP whitelist updated (${check.valid.length} origin${check.valid.length === 1 ? '' : 's'} allowed)`,
+          type: 'success',
+        })
+      }
+    } catch (err) {
+      addToast({ message: `Failed to save HTTP whitelist: ${err.message}`, type: 'error' })
+    } finally {
+      setSavingWhitelist(false)
+    }
+  }
 
   const handleSaveSubnets = async (e) => {
     e.preventDefault()
@@ -573,13 +605,77 @@ export function AdvancedView() {
                   fontSize: '0.85rem'
                 }}
               />
-              <button
-                type="submit"
-                className={`${styles.btnAction} ${styles.btnPrimary}`}
-                disabled={savingSubnets}
-              >
-                {savingSubnets ? 'Saving...' : 'Save Scope'}
-              </button>
+                <button
+                  type="submit"
+                  className={`${styles.btnAction} ${styles.btnPrimary}`}
+                  disabled={savingSubnets}
+                >
+                  {savingSubnets ? 'Saving...' : 'Save Scope'}
+                </button>
+              </form>
+            </div>
+
+          {/* Outbound Media Security & HTTP Whitelist */}
+          <div style={{ marginTop: '16px', padding: '16px', backgroundColor: 'var(--surface-raised)', borderRadius: '8px', border: '1px solid var(--border-subtle)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', flexWrap: 'wrap', gap: '8px' }}>
+              <h3 className={styles.panelTitle} style={{ fontSize: '1rem', margin: 0 }}>
+                Outbound Media Security &amp; HTTP Whitelist
+              </h3>
+              <span className={styles.badge} style={{
+                backgroundColor: (whitelistCheck.valid?.length || 0) > 0 ? 'rgba(245, 158, 11, 0.15)' : 'rgba(16, 185, 129, 0.15)',
+                color: (whitelistCheck.valid?.length || 0) > 0 ? '#fbbf24' : '#34d399',
+                borderColor: (whitelistCheck.valid?.length || 0) > 0 ? 'rgba(245, 158, 11, 0.35)' : 'rgba(16, 185, 129, 0.3)'
+              }}>
+                {(whitelistCheck.valid?.length || 0) > 0
+                  ? `HTTP Whitelist Active (${whitelistCheck.valid.length} origin${whitelistCheck.valid.length === 1 ? '' : 's'})`
+                  : 'HTTPS-Only Enforced (Default)'}
+              </span>
+            </div>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: '0 0 12px 0', lineHeight: 1.5 }}>
+              Outbound artwork fetches, Home Assistant Media Player requests, and webhook URLs strictly enforce <strong>HTTPS only</strong> by default and block cloud metadata / link-local endpoints (SSRF guard). To allow a trusted unencrypted LAN endpoint (for example <code>http://homeassistant.local:8123</code> or <code>http://192.168.1.50:8123</code>), list exact <code>http://host[:port]</code> origins below (one per line or comma-separated). Wildcards and credentials are rejected.
+            </p>
+            <form onSubmit={handleSaveWhitelist} style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <textarea
+                rows={3}
+                value={httpWhitelist}
+                onChange={e => {
+                  const next = e.target.value
+                  setHttpWhitelist(next)
+                  mediaApi.validateWhitelist(next).then(setWhitelistCheck).catch(() => {})
+                }}
+                placeholder="http://homeassistant.local:8123&#10;http://192.168.1.50:8123"
+                aria-label="Allowed HTTP origins whitelist"
+                style={{
+                  width: '100%',
+                  padding: '8px 12px',
+                  backgroundColor: 'var(--surface-base, #11131a)',
+                  border: '1px solid var(--border-subtle, #2d3348)',
+                  borderRadius: '6px',
+                  color: 'var(--text-primary, #fff)',
+                  fontFamily: 'monospace',
+                  fontSize: '0.85rem',
+                  resize: 'vertical',
+                }}
+              />
+              {whitelistCheck.invalid?.length > 0 && (
+                <div style={{ padding: '8px 12px', borderRadius: '6px', backgroundColor: 'rgba(244, 63, 94, 0.1)', border: '1px solid rgba(244, 63, 94, 0.3)', color: '#fda4af', fontSize: '0.8rem' }}>
+                  <strong>Ignored invalid entries:</strong>
+                  <ul style={{ margin: '4px 0 0 16px', padding: 0 }}>
+                    {whitelistCheck.invalid.map((item, idx) => (
+                      <li key={idx}><code>{item.entry}</code>: {item.reason}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <button
+                  type="submit"
+                  className={`${styles.btnAction} ${styles.btnPrimary}`}
+                  disabled={savingWhitelist}
+                >
+                  {savingWhitelist ? 'Saving...' : 'Save HTTP Whitelist'}
+                </button>
+              </div>
             </form>
           </div>
 
