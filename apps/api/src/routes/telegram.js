@@ -9,12 +9,15 @@ import {
   generatePairingCode,
   approveChatId,
   removeChatId,
+  setTelegramAmbiguousMode,
+  sendTelegramOnboarding,
 } from '../services/telegramService.js'
 
 const ConfigureTelegramSchema = z.object({
   enabled: z.boolean().optional(),
   bot_token: z.string().optional(),
   allowed_chat_ids: z.string().optional(),
+  ambiguous_mode: z.enum(['confirm', 'auto']).optional(),
 })
 
 const TestSchema = z.object({
@@ -54,6 +57,10 @@ export async function telegramRoutes(fastify) {
         upsert.run('telegram_allowed_chat_ids', parsed.data.allowed_chat_ids.trim())
       }
     })()
+
+    if (parsed.data.ambiguous_mode !== undefined) {
+      setTelegramAmbiguousMode(parsed.data.ambiguous_mode)
+    }
 
     if (getTelegramStatus().enabled && getTelegramStatus().tokenConfigured) {
       startTelegramBot()
@@ -103,7 +110,11 @@ export async function telegramRoutes(fastify) {
     }
     try {
       approveChatId(parsed.data.chat_id)
-      return getTelegramStatus()
+      const status = getTelegramStatus()
+      if (status.enabled && status.tokenConfigured) {
+        sendTelegramOnboarding(parsed.data.chat_id, { isManualApprove: true }).catch(() => {})
+      }
+      return status
     } catch (err) {
       return reply.code(400).send({ error: err.message })
     }

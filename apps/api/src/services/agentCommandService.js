@@ -1,9 +1,9 @@
 import { getDb } from '../db/database.js'
-import { listDevices, getCachedState, sendDeviceCommand, updateDevice } from './deviceService.js'
-import { listGroups, sendGroupCommand, updateGroup } from './groupService.js'
+import { listDevices, getDevice, getCachedState, sendDeviceCommand, updateDevice } from './deviceService.js'
+import { listGroups, getGroup, sendGroupCommand, updateGroup } from './groupService.js'
 import { listRooms, sendRoomCommand } from './spatialService.js'
 import { listRoutines, executeRoutineNow } from './automationService.js'
-import { listStrips } from './stripService.js'
+import { listStrips, getStrip } from './stripService.js'
 import { playStrip, stopStrip, stopAllStrips, isStripPlaying } from './stripPlayer.js'
 import { STRIP_PATTERN_IDS } from './stripPatterns.js'
 import { WLED_EFFECTS } from './studioService.js'
@@ -48,6 +48,20 @@ const NAMED_COLORS = {
 
 const SORTED_COLOR_NAMES = Object.keys(NAMED_COLORS).sort((a, b) => b.length - a.length)
 const SORTED_EFFECTS = [...WLED_EFFECTS].sort((a, b) => b.name.length - a.name.length)
+const SORTED_STRIP_PATTERNS = [...STRIP_PATTERN_IDS].sort((a, b) => b.length - a.length)
+
+const COMMAND_NOISE_WORDS = new Set([
+  'turn', 'switch', 'power', 'set', 'dim', 'make', 'change', 'apply', 'run', 'play', 'put',
+  'the', 'my', 'a', 'an', 'to', 'at', 'on', 'off', 'in', 'for', 'of', 'and', 'with', 'please',
+  'bright', 'brightness', 'bri', 'color', 'effect', 'preset', 'palette', 'pattern',
+  'light', 'lights', 'led', 'leds', 'device', 'devices', 'group', 'groups', 'room', 'rooms',
+  'strip', 'strips', 'virtual',
+])
+
+const TRAILING_UNIT_WORDS = new Set([
+  'light', 'lights', 'led', 'leds', 'device', 'devices', 'lamp', 'lamps', 'unit', 'units',
+  'group', 'groups', 'room', 'rooms', 'strip', 'strips',
+])
 
 function normText(s) {
   return String(s || '')
@@ -55,6 +69,19 @@ function normText(s) {
     .replace(/[^a-z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
+}
+
+function tokenizeNorm(normStr) {
+  return normStr ? normStr.split(' ').filter(Boolean) : []
+}
+
+function naturalSortByName(items) {
+  return [...items].sort((a, b) =>
+    String(a?.name || '').localeCompare(String(b?.name || ''), undefined, {
+      numeric: true,
+      sensitivity: 'base',
+    }),
+  )
 }
 
 function pctToBri(pct) {
@@ -73,6 +100,10 @@ function hexToRgb(hex) {
   return [(val >> 16) & 255, (val >> 8) & 255, val & 255]
 }
 
+function escapeRegExp(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
 function scoreCandidate(queryNorm, labelNorm) {
   if (!queryNorm || !labelNorm) return 0
   if (queryNorm === labelNorm) return 1000 + labelNorm.length
@@ -80,32 +111,75 @@ function scoreCandidate(queryNorm, labelNorm) {
   if (queryNorm.includes(labelNorm)) return 600 + labelNorm.length
   if (labelNorm.includes(queryNorm)) return 500 + queryNorm.length
 
-  const qTokens = new Set(queryNorm.split(' '))
-  const lTokens = labelNorm.split(' ')
+  const qTokens = tokenizeNorm(queryNorm)
+  const lTokens = tokenizeNorm(labelNorm)
   let hits = 0
   for (const t of lTokens) {
-    if (qTokens.has(t)) hits += 1
+    if (qTokens.includes(t)) hits += 1
   }
   if (hits === 0) return 0
-  const coverage = hits / lTokens.length
+  const coverage = hits / Math.max(1, lTokens.length)
   return coverage >= 0.5 ? Math.round(coverage * 300) + hits * 15 : 0
+}
+
+function buildAllTargetCandidates() {
+  const candidates = []
+  for (const d of listDevices()) {
+    const norm = normText(d.name)
+    if (!norm) continue
+    candidates.push({
+      kind: 'device',
+      id: d.id,
+      item: d,
+      label: d.name,
+      norm,
+      tokens: tokenizeNorm(norm),
+    })
+  }
+  for (const g of listGroups()) {
+    const norm = normText(g.name)
+    if (!norm) continue
+    candidates.push({
+      kind: 'group',
+      id: g.id,
+      item: g,
+      label: g.name,
+      norm,
+      tokens: tokenizeNorm(norm),
+    })
+  }
+  for (const r of listRooms()) {
+    const norm = normText(r.name)
+    if (!norm) continue
+    candidates.push({
+      kind: 'room',
+      id: r.id,
+      item: r,
+      label: r.name,
+      norm,
+      tokens: tokenizeNorm(norm),
+    })
+  }
+  for (const s of listStrips()) {
+    const norm = normText(s.name)
+    if (!norm) continue
+    candidates.push({
+      kind: 'strip',
+      id: s.id,
+      item: s,
+      label: s.name,
+      norm,
+      tokens: tokenizeNorm(norm),
+    })
+  }
+  return candidates
 }
 
 function findBestTarget(rawText, preferredKind = null) {
   const qNorm = normText(rawText)
   if (!qNorm) return null
 
-  const candidates = []
-  for (const d of listDevices()) {
-    candidates.push({ kind: 'device', item: d, label: d.name, norm: normText(d.name) })
-  }
-  for (const g of listGroups()) {
-    candidates.push({ kind: 'group', item: g, label: g.name, norm: normText(g.name) })
-  }
-  for (const r of listRooms()) {
-    candidates.push({ kind: 'room', item: r, label: r.name, norm: normText(r.name) })
-  }
-
+  const candidates = buildAllTargetCandidates()
   let best = null
   let bestScore = 0
   for (const c of candidates) {
@@ -137,8 +211,8 @@ function findBestNamedItem(rawText, items, getLabel = (x) => x.name) {
 }
 
 function extractColorSpec(rawText) {
-  const hexMatch = /#?([0-9a-fA-F]{6})\b/.exec(rawText)
-  if (hexMatch && rawText.includes('#')) {
+  const hexMatch = /#([0-9a-fA-F]{6})\b/.exec(rawText)
+  if (hexMatch) {
     const rgb = hexToRgb(hexMatch[1])
     if (rgb) return { rgb, label: `#${hexMatch[1].toUpperCase()}`, matchedToken: hexMatch[0] }
   }
@@ -162,6 +236,16 @@ function extractEffectSpec(rawText) {
   return null
 }
 
+function extractStripPatternSpec(rawText) {
+  const padded = ` ${normText(rawText)} `
+  for (const pat of SORTED_STRIP_PATTERNS) {
+    if (padded.includes(` ${pat} `)) {
+      return pat
+    }
+  }
+  return null
+}
+
 function extractBrightnessPct(rawText) {
   const pctMatch = /\b(\d{1,3})\s*%/.exec(rawText)
   if (pctMatch) {
@@ -174,25 +258,403 @@ function extractBrightnessPct(rawText) {
   return null
 }
 
-async function applyPayloadToTarget(target, payload) {
+function removeNormalizedPhrase(rawText, phraseNorm) {
+  const tokens = tokenizeNorm(phraseNorm)
+  if (tokens.length === 0) return rawText
+  const pattern = tokens.map(escapeRegExp).join('[^a-z0-9]+')
+  return rawText.replace(new RegExp(`(^|[^a-z0-9])${pattern}(?=$|[^a-z0-9])`, 'ig'), '$1 ')
+}
+
+function resolveLiveTargetItem(target) {
+  if (target.item) return target.item
+  if (target.kind === 'device') return getDevice(target.id)
+  if (target.kind === 'group') return getGroup(target.id)
+  if (target.kind === 'room') return listRooms().find((r) => r.id === target.id) || null
+  if (target.kind === 'strip') return getStrip(target.id)
+  return null
+}
+
+function describeActionSummary(payload, { briPct = null, color = null, effect = null, stripPattern = null } = {}) {
+  const parts = []
+  if (stripPattern) {
+    parts.push(`pattern "${stripPattern}"`)
+    if (briPct !== null) parts.push(`${briPct}%`)
+    if (color) parts.push(color.label)
+    return parts.join(', ')
+  }
+  if (payload?.on !== undefined) parts.push(payload.on ? 'ON' : 'OFF')
+  if (briPct !== null) parts.push(`${briPct}%`)
+  else if (payload?.bri !== undefined) parts.push(`${briToPct(payload.bri)}%`)
+  if (color) parts.push(color.label)
+  if (effect) parts.push(effect.name)
+  return parts.join(', ') || 'Updated'
+}
+
+function buildActionPayload({ actionText, forcedPower = null, allowModifierExtraction = true }) {
+  const lower = actionText.toLowerCase()
+  const briPct = allowModifierExtraction ? extractBrightnessPct(actionText) : null
+  const color = allowModifierExtraction ? extractColorSpec(actionText) : null
+  const effect = allowModifierExtraction ? extractEffectSpec(actionText) : null
+  const stripPattern = allowModifierExtraction
+    ? (extractStripPatternSpec(actionText) || (effect && STRIP_PATTERN_IDS.includes(normText(effect.name)) ? normText(effect.name) : null))
+    : null
+
+  const hasOff =
+    forcedPower === false ||
+    /\b(?:turn\s+off|switch\s+off|power\s+off|off)\b/i.test(lower)
+  const hasOn =
+    forcedPower === true ||
+    /\b(?:turn\s+on|switch\s+on|power\s+on|on)\b/i.test(lower)
+
+  const payload = {}
+  if (hasOff && !hasOn && briPct === null && !color && !effect && !stripPattern) {
+    payload.on = false
+  } else if (hasOn) {
+    payload.on = true
+  } else if (briPct !== null || color || effect || stripPattern) {
+    payload.on = briPct === 0 ? false : true
+  }
+
+  if (briPct !== null) {
+    payload.bri = pctToBri(briPct)
+  }
+
+  if (effect && effect.id !== 0) {
+    payload.pl = -1
+    payload.seg = [{
+      id: 0,
+      fx: effect.id,
+      fxName: effect.name,
+      ...(color ? { pal: 0, col: [color.rgb] } : {}),
+    }]
+  } else if (color) {
+    payload.pl = -1
+    payload.seg = [{ id: 0, fx: 0, fxName: 'Solid', pal: 0, col: [color.rgb] }]
+  } else if (effect) {
+    payload.pl = -1
+    payload.seg = [{ id: 0, fx: 0, fxName: 'Solid' }]
+  }
+
+  const effectiveStripPattern =
+    payload.on === false
+      ? null
+      : (stripPattern || (color && !effect ? 'solid' : null))
+
+  const stripParams = {}
+  if (color?.rgb) stripParams.color1 = color.rgb
+  if (briPct !== null) stripParams.brightness = pctToBri(briPct)
+
+  return {
+    payload,
+    briPct,
+    color,
+    effect,
+    stripPattern: effectiveStripPattern,
+    stripParams,
+    actionSummary: describeActionSummary(payload, {
+      briPct,
+      color,
+      effect,
+      stripPattern: payload.on === false ? null : stripPattern,
+    }),
+  }
+}
+
+export async function applyPayloadToTarget(target, payload, options = {}) {
+  const item = resolveLiveTargetItem(target)
+  const label = target.label || item?.name || String(target.id)
+  if (!item) {
+    return {
+      ok: false,
+      summary: `${target.kind} "${label}" (not found)`,
+    }
+  }
+
   if (target.kind === 'device') {
-    const res = await sendDeviceCommand(target.item, payload)
+    const res = await sendDeviceCommand(item, payload)
     return {
       ok: Boolean(res?.ok),
-      summary: `Device "${target.label}"`,
+      summary: `Device "${label}"`,
     }
   }
+
   if (target.kind === 'group') {
-    const res = await sendGroupCommand(target.item.id, payload)
+    const res = await sendGroupCommand(item.id, payload)
     return {
       ok: Boolean(res?.ok),
-      summary: `Group "${target.label}" (${res?.count ?? 0} online devices)`,
+      summary: `Group "${label}" (${res?.count ?? 0} online devices)`,
     }
   }
-  await sendRoomCommand(target.item.id, payload)
+
+  if (target.kind === 'room') {
+    const db = getDb()
+    const anchors = db.prepare('SELECT device_id FROM anchors WHERE room_id = ? AND device_id IS NOT NULL').all(item.id)
+    const devIds = [...new Set(anchors.map((a) => a.device_id))]
+    const onlineCount = devIds.filter((id) => getDevice(id)?.is_online === 1).length
+    await sendRoomCommand(item.id, payload)
+    return {
+      ok: onlineCount > 0 || devIds.length === 0,
+      summary: `Room "${label}" (${onlineCount} online devices)`,
+    }
+  }
+
+  // Virtual Strip control
+  const memberIds = [...new Set((item.members || []).map((m) => m.device_id).filter(Boolean))]
+  const onlineMembers = memberIds.map((id) => getDevice(id)).filter((d) => d && d.is_online === 1)
+
+  if (payload?.on === false) {
+    const wasPlaying = isStripPlaying(item.id)
+    await stopStrip(item.id, { restore: false }).catch(() => {})
+    const results = await Promise.all(onlineMembers.map((dev) => sendDeviceCommand(dev, { on: false })))
+    const reachedCount = results.filter((r) => r?.ok).length
+    return {
+      ok: reachedCount > 0 || wasPlaying || onlineMembers.length === 0,
+      summary: `Virtual Strip "${label}" (${reachedCount}/${memberIds.length} member devices)`,
+    }
+  }
+
+  const stripPattern = options.stripPattern || null
+  if (stripPattern) {
+    if (onlineMembers.length > 0 && payload?.bri !== undefined) {
+      await Promise.all(onlineMembers.map((dev) => sendDeviceCommand(dev, { on: true, bri: payload.bri }).catch(() => {})))
+    }
+    await playStrip(item.id, { pattern: stripPattern, params: options.stripParams || {} })
+    return {
+      ok: true,
+      summary: `Virtual Strip "${label}" (${stripPattern}, ${onlineMembers.length} online members)`,
+    }
+  }
+
+  if (onlineMembers.length === 0) {
+    return {
+      ok: false,
+      summary: `Virtual Strip "${label}" (0/${memberIds.length} member devices online)`,
+    }
+  }
+  const results = await Promise.all(onlineMembers.map((dev) => sendDeviceCommand(dev, payload)))
+  const reachedCount = results.filter((r) => r?.ok).length
+  return {
+    ok: reachedCount > 0,
+    summary: `Virtual Strip "${label}" (${reachedCount}/${memberIds.length} member devices)`,
+  }
+}
+
+export async function applyResolvedTargets(targets, payload, options = {}) {
+  const unique = []
+  const seen = new Set()
+  for (const t of targets || []) {
+    const key = `${t.kind}:${t.id}`
+    if (!seen.has(key)) {
+      seen.add(key)
+      unique.push(t)
+    }
+  }
+
+  if (unique.length === 0) {
+    return { ok: false, results: [], message: 'No targets specified.' }
+  }
+
+  const outcomes = await Promise.all(
+    unique.map((t) => applyPayloadToTarget(t, payload, options)),
+  )
+  const succeeded = outcomes.filter((o) => o.ok)
+  const actionLabel = options.actionSummary || describeActionSummary(payload, options)
+
+  if (unique.length === 1) {
+    const single = outcomes[0]
+    if (!single.ok) {
+      return {
+        ok: false,
+        results: outcomes,
+        message: `Failed to reach ${single.summary}.`,
+      }
+    }
+    return {
+      ok: true,
+      results: outcomes,
+      message: `Updated ${single.summary}: ${actionLabel}.`,
+    }
+  }
+
+  if (succeeded.length === 0) {
+    return {
+      ok: false,
+      results: outcomes,
+      message: `Failed to reach any of the ${unique.length} matching targets (${unique.map((t) => t.label).join(', ')}).`,
+    }
+  }
+
   return {
     ok: true,
-    summary: `Room "${target.label}"`,
+    results: outcomes,
+    message: `Updated ${succeeded.length}/${unique.length} targets (${unique.map((t) => t.label).join(', ')}): ${actionLabel}.`,
+  }
+}
+
+function findExactPhraseTargets(rawText, preferredKind = null) {
+  const candidates = buildAllTargetCandidates()
+  const byNorm = new Map()
+  for (const c of candidates) {
+    if (!byNorm.has(c.norm)) byNorm.set(c.norm, [])
+    byNorm.get(c.norm).push(c)
+  }
+
+  const sortedNorms = [...byNorm.keys()].sort((a, b) => b.length - a.length)
+  let remainingText = rawText
+  let padded = ` ${normText(remainingText)} `
+  const matchedGroups = []
+
+  for (const normKey of sortedNorms) {
+    const needle = ` ${normKey} `
+    if (padded.includes(needle)) {
+      let group = byNorm.get(normKey)
+      if (preferredKind) {
+        const preferred = group.filter((c) => c.kind === preferredKind)
+        if (preferred.length > 0) group = preferred
+      }
+      matchedGroups.push({ normKey, candidates: group })
+      remainingText = removeNormalizedPhrase(remainingText, normKey)
+      padded = ` ${normText(remainingText)} `
+    }
+  }
+
+  return {
+    matchedGroups,
+    remainingText,
+  }
+}
+
+function extractUnknownLeftoverTokens(remainingText, parsedAction) {
+  let left = String(remainingText || '')
+  left = left.replace(/\b(\d{1,3})\s*%/g, ' ')
+  left = left.replace(/\b(?:brightness|bri)\s+(?:to\s+)?\d{1,3}\b/ig, ' ')
+  if (parsedAction?.color?.matchedToken) {
+    left = removeNormalizedPhrase(left, normText(parsedAction.color.matchedToken))
+  }
+  if (parsedAction?.effect?.name) {
+    left = removeNormalizedPhrase(left, normText(parsedAction.effect.name))
+  }
+  if (parsedAction?.stripPattern) {
+    left = removeNormalizedPhrase(left, normText(parsedAction.stripPattern))
+  }
+  const tokens = tokenizeNorm(normText(left))
+  return tokens.filter((t) => !COMMAND_NOISE_WORDS.has(t))
+}
+
+function stripActionTokensForTargetQuery(rawText, { forcedPower = null, parsedAction = null } = {}) {
+  let s = String(rawText || '')
+  s = s.replace(/^\/(?:on|off)\s+/i, ' ')
+  s = s.replace(/\b(?:turn|switch|power)\s+(?:on|off)\b/ig, ' ')
+  s = s.replace(/\b(\d{1,3})\s*%/g, ' ')
+  s = s.replace(/\b(?:brightness|bri)\s+(?:to\s+)?\d{1,3}\b/ig, ' ')
+
+  const isBareOffOrOn =
+    forcedPower !== null ||
+    /^\s*(?:turn|switch|power)\s+(?:on|off)\b/i.test(rawText)
+
+  if (parsedAction?.color?.matchedToken && !isBareOffOrOn) {
+    s = removeNormalizedPhrase(s, normText(parsedAction.color.matchedToken))
+  } else if (parsedAction?.color?.matchedToken && /\b(?:to|at)\b/i.test(rawText)) {
+    s = removeNormalizedPhrase(s, normText(parsedAction.color.matchedToken))
+  }
+
+  if (parsedAction?.effect?.name && !isBareOffOrOn) {
+    s = removeNormalizedPhrase(s, normText(parsedAction.effect.name))
+  } else if (parsedAction?.effect?.name && /\b(?:apply|to)\b/i.test(rawText)) {
+    s = removeNormalizedPhrase(s, normText(parsedAction.effect.name))
+  }
+
+  return s
+}
+
+function splitTargetQuerySegments(queryText) {
+  const clean = String(queryText || '')
+    .replace(/\b(?:turn|switch|power|set|dim|make|change|apply|run|play|put|please)\b/ig, ' ')
+    .replace(/\b(?:to|at|for|in|with|on|off)\b/ig, ' ')
+    .replace(/\b(?:the|my|a|an)\b/ig, ' ')
+    .trim()
+
+  const rawParts = clean
+    .split(/\s*(?:,|&|\band\b)\s*/i)
+    .map((p) => normText(p))
+    .filter(Boolean)
+
+  return rawParts
+}
+
+function matchPartialSegment(segNorm, candidates, preferredKind = null) {
+  const qTokens = tokenizeNorm(segNorm)
+  if (qTokens.length === 0) {
+    return { exactFullMatches: [], closeSuggestions: [] }
+  }
+
+  const findFullMatches = (tokens) => {
+    const list = []
+    for (const c of candidates) {
+      if (tokens.every((qt) => c.tokens.includes(qt))) {
+        list.push({
+          ...c,
+          _score: scoreCandidate(tokens.join(' '), c.norm) + (preferredKind && c.kind === preferredKind ? 120 : 0),
+        })
+      }
+    }
+    if (list.length > 0) return list
+
+    // Prefix fallback per whole word if tokens are >= 3 chars (e.g. "kitch" -> "Kitchen")
+    if (tokens.every((qt) => qt.length >= 3)) {
+      for (const c of candidates) {
+        if (tokens.every((qt) => c.tokens.some((lt) => lt.startsWith(qt)))) {
+          list.push({
+            ...c,
+            _score: scoreCandidate(tokens.join(' '), c.norm) + (preferredKind && c.kind === preferredKind ? 120 : 0),
+          })
+        }
+      }
+    }
+    return list
+  }
+
+  let fullMatches = findFullMatches(qTokens)
+  if (fullMatches.length === 0 && qTokens.length > 1) {
+    const trimmed = [...qTokens]
+    while (trimmed.length > 1 && TRAILING_UNIT_WORDS.has(trimmed[trimmed.length - 1])) {
+      trimmed.pop()
+    }
+    if (trimmed.length < qTokens.length) {
+      fullMatches = findFullMatches(trimmed)
+    }
+  }
+
+  if (fullMatches.length > 0) {
+    fullMatches.sort((a, b) => b._score - a._score || a.label.localeCompare(b.label))
+    if (preferredKind) {
+      const preferred = fullMatches.filter((m) => m.kind === preferredKind)
+      if (preferred.length > 0) fullMatches = preferred
+    }
+    return { exactFullMatches: fullMatches, closeSuggestions: [] }
+  }
+
+  // Zero full-token matches: collect close single-token / partial suggestions (never auto-executed)
+  const suggestions = []
+  for (const c of candidates) {
+    let tokenHits = 0
+    for (const qt of qTokens) {
+      if (c.tokens.includes(qt) || (qt.length >= 3 && c.tokens.some((lt) => lt.startsWith(qt)))) {
+        tokenHits += 1
+      }
+    }
+    const sc = scoreCandidate(segNorm, c.norm)
+    if (tokenHits > 0 || sc >= 180) {
+      suggestions.push({
+        ...c,
+        _rank: tokenHits * 1000 + sc + (preferredKind && c.kind === preferredKind ? 120 : 0),
+      })
+    }
+  }
+  suggestions.sort((a, b) => b._rank - a._rank || a.label.localeCompare(b.label))
+  return {
+    exactFullMatches: [],
+    closeSuggestions: suggestions.slice(0, 6),
   }
 }
 
@@ -201,22 +663,25 @@ export function buildHelpMessage() {
     'WLEDashboard Command Reference',
     '',
     'Fleet & Info:',
-    '/status - Summary of devices, groups, rooms, media, and weather',
-    '/devices - List controllers with status and brightness',
-    '/groups - List lighting groups',
-    '/rooms - List 3D spatial rooms',
+    '/status - Summary of devices, groups, rooms, strips, media, and weather',
+    '/devices - List controllers (sorted A-Z) with status and brightness',
+    '/groups - List lighting groups (sorted A-Z)',
+    '/rooms - List 3D spatial rooms (sorted A-Z)',
     '/routines - List automation routines',
-    '/strips - List virtual strips and playback state',
+    '/strips - List virtual strips and playback state (sorted A-Z)',
     '/media - Current multi-platform Media Sync track',
     '/weather - Current Weather Sync state',
     '',
     'Control:',
-    '/all on [0-100%] | /all off - Master fleet power',
+    '/on <name(s)> | /off <name(s)> - Power on/off a device, group, room, or strip',
+    '/all on [0-100%] | /all off - Master fleet power across all online devices',
     '/run <routine name> - Execute an automation routine',
     '/strip play <name> [pattern] | /strip stop [name|all]',
+    '/mode [confirm|auto] - Switch partial-match confirmation vs fast auto-match',
     '',
     'Natural Language Examples:',
     '- "Turn off Desk Halo"',
+    '- "Turn off TV Left and TV Right"',
     '- "Set Living Room to 60% warm white"',
     '- "Apply Rainbow to Kitchen Underglow"',
     '- "Dim everything to 30%"',
@@ -228,13 +693,14 @@ export function buildFleetStatusReport() {
   const devices = listDevices()
   const groups = listGroups()
   const rooms = listRooms()
+  const strips = listStrips()
   const online = devices.filter((d) => d.is_online === 1)
   const active = online.filter((d) => getCachedState(d.id)?.on)
   const media = getCurrentMediaState()
   const weather = getCurrentWeatherState()
 
   const lines = [
-    `Fleet Status: ${active.length}/${online.length} online devices ON (${devices.length} total, ${groups.length} groups, ${rooms.length} rooms)`,
+    `Fleet Status: ${active.length}/${online.length} online devices ON (${devices.length} total, ${groups.length} groups, ${rooms.length} rooms, ${strips.length} strips)`,
   ]
 
   if (media?.is_playing) {
@@ -252,7 +718,8 @@ export function buildFleetStatusReport() {
   return lines.join('\n')
 }
 
-export async function executeAgentCommand(rawInput) {
+export async function executeAgentCommand(rawInput, options = {}) {
+  const ambiguousMode = options.ambiguousMode === 'auto' ? 'auto' : 'confirm'
   const text = String(rawInput || '').trim()
   if (!text) {
     return { ok: false, action: 'empty', message: buildHelpMessage() }
@@ -276,7 +743,7 @@ export async function executeAgentCommand(rawInput) {
   }
 
   if (lower === '/devices' || lower === 'list devices' || lower === 'show devices' || lower === 'devices') {
-    const devices = listDevices()
+    const devices = naturalSortByName(listDevices())
     if (devices.length === 0) {
       return { ok: true, action: 'list_devices', message: 'No controllers registered.' }
     }
@@ -289,7 +756,7 @@ export async function executeAgentCommand(rawInput) {
   }
 
   if (lower === '/groups' || lower === 'list groups' || lower === 'show groups' || lower === 'groups') {
-    const groups = listGroups()
+    const groups = naturalSortByName(listGroups())
     if (groups.length === 0) {
       return { ok: true, action: 'list_groups', message: 'No groups configured.' }
     }
@@ -298,7 +765,7 @@ export async function executeAgentCommand(rawInput) {
   }
 
   if (lower === '/rooms' || lower === 'list rooms' || lower === 'show rooms' || lower === 'rooms') {
-    const rooms = listRooms()
+    const rooms = naturalSortByName(listRooms())
     if (rooms.length === 0) {
       return { ok: true, action: 'list_rooms', message: 'No spatial rooms configured.' }
     }
@@ -307,7 +774,7 @@ export async function executeAgentCommand(rawInput) {
   }
 
   if (lower === '/routines' || lower === 'list routines' || lower === 'show routines' || lower === 'routines') {
-    const routines = listRoutines()
+    const routines = naturalSortByName(listRoutines())
     if (routines.length === 0) {
       return { ok: true, action: 'list_routines', message: 'No routines configured.' }
     }
@@ -316,7 +783,7 @@ export async function executeAgentCommand(rawInput) {
   }
 
   if (lower === '/strips' || lower === 'list strips' || lower === 'show strips' || lower === 'strips') {
-    const strips = listStrips()
+    const strips = naturalSortByName(listStrips())
     if (strips.length === 0) {
       return { ok: true, action: 'list_strips', message: 'No virtual strips configured.' }
     }
@@ -422,7 +889,7 @@ export async function executeAgentCommand(rawInput) {
   if (mediaSyncMatch) {
     const enable = /^(enable|turn on)$/i.test(mediaSyncMatch[1])
     const target = findBestTarget(mediaSyncMatch[2])
-    if (!target || target.kind === 'room') {
+    if (!target || target.kind === 'room' || target.kind === 'strip') {
       return { ok: false, action: 'media_sync_toggle', message: `Could not find device or group "${mediaSyncMatch[2]}".` }
     }
     if (target.kind === 'device') {
@@ -437,21 +904,24 @@ export async function executeAgentCommand(rawInput) {
     }
   }
 
-  // Master all-devices command (/all on, /all off, "turn all lights off", "dim all to 40%", "set all to blue")
+  // Master all-devices command (requires explicit fleet phrasing like "/all off", "all lights", "everything")
   const isAllSlash = /^\/all\s+(on|off)(?:\s+(\d{1,3})%?)?$/i.exec(cleaned)
   const isAllNatural =
     /\b(all lights|all devices|everything|all strips)\b/i.test(lower) ||
-    /^(?:turn|switch)\s+(?:all\s+)?(on|off)\b/i.test(lower) ||
-    /^lights?\s+out$/i.test(lower)
+    /^lights?\s+out$/i.test(lower) ||
+    /^(?:turn|switch|power)\s+(?:all|everything)\s+(on|off)\b/i.test(lower) ||
+    /^(?:turn|switch|power)\s+(on|off)\s+(?:all|everything)\b/i.test(lower) ||
+    /^(?:dim|set)\s+(?:all|everything)\b/i.test(lower) ||
+    /^(?:all|everything)\s+(?:lights?\s+)?(on|off)\b/i.test(lower)
 
   if (isAllSlash || isAllNatural) {
     const devices = listDevices().filter((d) => d.is_online === 1)
     let wantOn = null
     if (isAllSlash) {
       wantOn = isAllSlash[1].toLowerCase() === 'on'
-    } else if (/^lights?\s+out$/i.test(lower) || /\b(?:turn|switch)\s+off\b|\ball\s+off\b|\beverything\s+off\b/i.test(lower)) {
+    } else if (/^lights?\s+out$/i.test(lower) || /\b(?:turn|switch|power)\s+(?:(?:all|everything)\s+)?off\b|\b(?:all|everything)\s+(?:lights?\s+)?off\b/i.test(lower)) {
       wantOn = false
-    } else if (/\b(?:turn|switch)\s+on\b|\ball\s+on\b|\beverything\s+on\b/i.test(lower)) {
+    } else if (/\b(?:turn|switch|power)\s+(?:(?:all|everything)\s+)?on\b|\b(?:all|everything)\s+(?:lights?\s+)?on\b/i.test(lower)) {
       wantOn = true
     }
 
@@ -494,28 +964,48 @@ export async function executeAgentCommand(rawInput) {
     }
   }
 
-  // Targeted device / group / room control
-  const preferredKind = /\bgroup\b/i.test(lower) ? 'group' : (/\broom\b/i.test(lower) ? 'room' : null)
+  // Safe refusal for bare power commands without a target ("turn off", "/off", "turn on")
+  if (
+    /^\/(on|off)\s*$/i.test(cleaned) ||
+    /^(?:turn|switch|power)\s+(?:the\s+|lights?\s+)?(on|off)\s*$/i.test(lower) ||
+    /^(?:turn|switch|power)\s+(on|off)\s+(?:the\s+|lights?\s+)?$/i.test(lower) ||
+    /^(?:on|off)\s*$/i.test(lower)
+  ) {
+    return {
+      ok: false,
+      action: 'missing_target',
+      message: 'No target specified. Name a device, group, room, or virtual strip (e.g. "turn off TV Left" or "/off Office"), or use "/all off" to control every device.',
+    }
+  }
+
+  // Slash target power commands: /on <target(s)> | /off <target(s)>
+  const slashPowerMatch = /^\/(on|off)\s+(.+)$/i.exec(cleaned)
+  const forcedPower = slashPowerMatch ? slashPowerMatch[1].toLowerCase() === 'on' : null
+  const commandText = slashPowerMatch ? slashPowerMatch[2].trim() : cleaned
+
+  const preferredKind = /\bvirtual\s+strips?\b/i.test(commandText)
+    ? 'strip'
+    : (/\bgroups?\b/i.test(commandText) ? 'group' : (/\brooms?\b/i.test(commandText) ? 'room' : null))
 
   // Preset: "apply preset 3 to Living Room"
-  const presetMatch = /\bpreset\s+(\d{1,3})\b/i.exec(cleaned)
+  const presetMatch = /\bpreset\s+(\d{1,3})\b/i.exec(commandText)
   if (presetMatch) {
     const presetId = Math.max(1, Math.min(250, parseInt(presetMatch[1], 10)))
-    const remainder = cleaned.replace(presetMatch[0], ' ')
+    const remainder = commandText.replace(presetMatch[0], ' ')
     const target = findBestTarget(remainder, preferredKind)
     if (!target) {
-      return { ok: false, action: 'apply_preset', message: `Preset #${presetId} requested, but no matching device, group, or room was found.` }
+      return { ok: false, action: 'apply_preset', message: `Preset #${presetId} requested, but no matching device, group, room, or strip was found.` }
     }
     const res = await applyPayloadToTarget(target, { on: true, ps: presetId })
     return { ok: res.ok, action: 'apply_preset', message: `Applied preset #${presetId} to ${res.summary}.` }
   }
 
   // Stored custom palette: "apply Sunset palette to Kitchen"
-  const paletteMatch = /\bpalette\b/i.test(lower)
-  if (paletteMatch) {
+  if (/\bpalette\b/i.test(commandText)) {
     const palettes = getDb().prepare('SELECT * FROM palettes').all()
-    const pal = findBestNamedItem(cleaned, palettes)
-    const target = findBestTarget(pal ? cleaned.replace(new RegExp(pal.name, 'i'), ' ') : cleaned, preferredKind)
+    const pal = findBestNamedItem(commandText, palettes)
+    const remainder = pal ? removeNormalizedPhrase(commandText, normText(pal.name)) : commandText
+    const target = findBestTarget(remainder, preferredKind)
     if (pal && target) {
       let cols = []
       try {
@@ -530,78 +1020,224 @@ export async function executeAgentCommand(rawInput) {
     }
   }
 
-  const target = findBestTarget(cleaned, preferredKind)
-  if (!target) {
+  // Phase A: Exact whole-phrase target extraction (longest name first so "Sunrise Strip" consumes before effect "Sunrise")
+  const allCandidates = buildAllTargetCandidates()
+  const { matchedGroups, remainingText } = findExactPhraseTargets(commandText, preferredKind)
+
+  if (matchedGroups.length > 0) {
+    const actionSpec = buildActionPayload({ actionText: remainingText, forcedPower })
+    const leftoverUnknown = extractUnknownLeftoverTokens(remainingText, actionSpec)
+
+    // Check whether an additional non-exact segment existed (e.g. "turn off TV Left and BogusDevice")
+    let phaseBTargets = []
+    if (leftoverUnknown.length > 0) {
+      const leftoverSegs = splitTargetQuerySegments(remainingText)
+      const unmatchedSegs = []
+      for (const seg of leftoverSegs) {
+        const segTokens = tokenizeNorm(seg).filter((t) => !COMMAND_NOISE_WORDS.has(t))
+        if (segTokens.length === 0) continue
+        const m = matchPartialSegment(segTokens.join(' '), allCandidates, preferredKind)
+        if (m.exactFullMatches.length === 1) {
+          phaseBTargets.push(m.exactFullMatches[0])
+        } else {
+          unmatchedSegs.push({ seg, match: m })
+        }
+      }
+
+      if (unmatchedSegs.length > 0) {
+        const firstMiss = unmatchedSegs[0]
+        const hint = firstMiss.match.closeSuggestions.length > 0
+          ? ` Closest matches: ${firstMiss.match.closeSuggestions.map((s) => s.label).join(', ')}.`
+          : ''
+        return {
+          ok: false,
+          action: 'not_found',
+          message: `No matching target found for "${firstMiss.seg}".${hint}`,
+        }
+      }
+    }
+
+    // Check if any exact phrase had multiple identical-name kinds (e.g., Room "Office" and Group "Office")
+    const tiedGroup = matchedGroups.find((g) => g.candidates.length > 1)
+    if (tiedGroup && matchedGroups.length === 1 && phaseBTargets.length === 0) {
+      const hasValidAction = Object.keys(actionSpec.payload).length > 0 || Boolean(actionSpec.stripPattern)
+      if (!hasValidAction) {
+        return {
+          ok: false,
+          action: 'missing_action',
+          message: `Multiple targets share the name "${tiedGroup.candidates[0].label}". Specify an action (on, off, %, color, or effect).`,
+        }
+      }
+      if (ambiguousMode === 'confirm') {
+        const cands = tiedGroup.candidates.map(({ kind, id, label }) => ({ kind, id, label }))
+        return {
+          ok: true,
+          action: 'disambiguate',
+          query: tiedGroup.normKey,
+          payload: actionSpec.payload,
+          stripPattern: actionSpec.stripPattern,
+          stripParams: actionSpec.stripParams,
+          actionSummary: actionSpec.actionSummary,
+          candidates: cands,
+          message: `Multiple targets named "${cands[0].label}" found for ${actionSpec.actionSummary}:\n${cands.map((c) => `- ${c.label} [${c.kind}]`).join('\n')}\nChoose which target to update:`,
+        }
+      }
+    }
+
+    const resolved = [
+      ...matchedGroups.flatMap((g) => g.candidates),
+      ...phaseBTargets,
+    ]
+
+    if (Object.keys(actionSpec.payload).length === 0 && !actionSpec.stripPattern) {
+      if (resolved.length === 1 && resolved[0].kind === 'device') {
+        const dev = resolveLiveTargetItem(resolved[0])
+        const st = getCachedState(dev.id)
+        const statusStr = dev.is_online !== 1 ? 'Offline' : (st?.on ? `ON (${briToPct(st?.bri)}%)` : 'OFF')
+        return { ok: true, action: 'device_info', message: `${dev.name} (${dev.ip_address}): ${statusStr}` }
+      }
+      if (resolved.length === 1 && resolved[0].kind === 'strip') {
+        const st = resolveLiveTargetItem(resolved[0])
+        return { ok: true, action: 'strip_info', message: `Virtual Strip "${st.name}": ${isStripPlaying(st.id) ? 'PLAYING' : 'IDLE'} (${st.total_leds} LEDs)` }
+      }
+      return {
+        ok: false,
+        action: 'missing_action',
+        message: `Matched ${resolved.map((t) => `${t.kind} "${t.label}"`).join(', ')}, but no action was specified (try on, off, brightness %, color, or effect).`,
+      }
+    }
+
+    const applyRes = await applyResolvedTargets(resolved, actionSpec.payload, {
+      stripPattern: actionSpec.stripPattern,
+      stripParams: actionSpec.stripParams,
+      actionSummary: actionSpec.actionSummary,
+    })
     return {
-      ok: false,
-      action: 'unknown',
-      message: 'Could not match a command or target device, group, or room. Send /help for examples.',
+      ok: applyRes.ok,
+      action: 'target_control',
+      message: applyRes.message,
     }
   }
 
-  const briPct = extractBrightnessPct(cleaned)
-  const color = extractColorSpec(cleaned)
-  const effect = extractEffectSpec(cleaned)
-  const hasOff = /\b(?:turn\s+off|switch\s+off|power\s+off|off)\b/i.test(lower)
-  const hasOn = /\b(?:turn\s+on|switch\s+on|power\s+on|on)\b/i.test(lower)
+  // Phase B: Partial / whole-word target matching (never falls back to fleet power)
+  const prelimAction = buildActionPayload({ actionText: commandText, forcedPower })
+  const queryText = stripActionTokensForTargetQuery(commandText, { forcedPower, parsedAction: prelimAction })
+  const segments = splitTargetQuerySegments(queryText)
 
-  const payload = {}
-  if (hasOff && !hasOn && briPct === null && !color && !effect) {
-    payload.on = false
-  } else if (hasOn) {
-    payload.on = true
-  } else if (briPct !== null || color || effect) {
-    payload.on = briPct === 0 ? false : true
+  if (segments.length === 0) {
+    return {
+      ok: false,
+      action: 'unknown',
+      message: 'Could not identify a target device, group, room, or virtual strip. Send /help or /devices to see available names.',
+    }
   }
 
-  if (briPct !== null) {
-    payload.bri = pctToBri(briPct)
+  const finalAction = buildActionPayload({ actionText: commandText, forcedPower })
+  const hasAction = Object.keys(finalAction.payload).length > 0 || Boolean(finalAction.stripPattern)
+
+  const uniqueMatched = []
+  const ambiguousMatches = []
+  const unresolvedSuggestions = []
+
+  for (const seg of segments) {
+    const res = matchPartialSegment(seg, allCandidates, preferredKind)
+    if (res.exactFullMatches.length === 1) {
+      uniqueMatched.push(res.exactFullMatches[0])
+    } else if (res.exactFullMatches.length > 1) {
+      ambiguousMatches.push({ seg, matches: res.exactFullMatches })
+    } else {
+      unresolvedSuggestions.push({ seg, suggestions: res.closeSuggestions })
+    }
   }
 
-  if (effect && effect.id !== 0) {
-    payload.pl = -1
-    payload.seg = [{
-      id: 0,
-      fx: effect.id,
-      fxName: effect.name,
-      ...(color ? { pal: 0, col: [color.rgb] } : {}),
-    }]
-  } else if (color) {
-    payload.pl = -1
-    payload.seg = [{ id: 0, fx: 0, fxName: 'Solid', pal: 0, col: [color.rgb] }]
-  } else if (effect) {
-    payload.pl = -1
-    payload.seg = [{ id: 0, fx: 0, fxName: 'Solid' }]
+  if (unresolvedSuggestions.length > 0) {
+    const first = unresolvedSuggestions[0]
+    if (first.suggestions.length > 0) {
+      const cands = first.suggestions.map(({ kind, id, label }) => ({ kind, id, label }))
+      const lines = cands.map((c) => `- ${c.label}${c.kind !== 'device' ? ` [${c.kind}]` : ''}`)
+      if (hasAction && ambiguousMode === 'confirm') {
+        return {
+          ok: false,
+          action: 'ambiguous_suggestions',
+          query: first.seg,
+          payload: finalAction.payload,
+          stripPattern: finalAction.stripPattern,
+          stripParams: finalAction.stripParams,
+          actionSummary: finalAction.actionSummary,
+          candidates: cands,
+          message: `No exact target named "${first.seg}" was found. Closest matches for ${finalAction.actionSummary}:\n${lines.join('\n')}`,
+        }
+      }
+      return {
+        ok: false,
+        action: 'not_found',
+        query: first.seg,
+        candidates: cands,
+        message: `No exact or full-word target found for "${first.seg}". Closest matches:\n${lines.join('\n')}`,
+      }
+    }
+    return {
+      ok: false,
+      action: 'not_found',
+      message: `No device, group, room, or virtual strip found matching "${first.seg}". Send /devices, /groups, /rooms, or /strips to list names.`,
+    }
   }
 
-  if (Object.keys(payload).length === 0) {
-    // Querying state for a named target if user just typed the device name
-    if (target.kind === 'device') {
-      const st = getCachedState(target.item.id)
-      const statusStr = target.item.is_online !== 1 ? 'Offline' : (st?.on ? `ON (${briToPct(st?.bri)}%)` : 'OFF')
-      return { ok: true, action: 'device_info', message: `${target.label} (${target.item.ip_address}): ${statusStr}` }
+  const combinedCandidates = [
+    ...uniqueMatched,
+    ...ambiguousMatches.flatMap((a) => a.matches),
+  ]
+
+  // Deduplicate combined candidates
+  const deduped = []
+  const seenKeys = new Set()
+  for (const c of combinedCandidates) {
+    const key = `${c.kind}:${c.id}`
+    if (!seenKeys.has(key)) {
+      seenKeys.add(key)
+      deduped.push(c)
+    }
+  }
+
+  if (!hasAction) {
+    if (deduped.length === 1 && deduped[0].kind === 'device') {
+      const dev = resolveLiveTargetItem(deduped[0])
+      const st = getCachedState(dev.id)
+      const statusStr = dev.is_online !== 1 ? 'Offline' : (st?.on ? `ON (${briToPct(st?.bri)}%)` : 'OFF')
+      return { ok: true, action: 'device_info', message: `${dev.name} (${dev.ip_address}): ${statusStr}` }
     }
     return {
       ok: false,
       action: 'missing_action',
-      message: `Matched ${target.kind} "${target.label}", but no action was specified (try on, off, brightness %, color, or effect).`,
+      message: `Matched ${deduped.map((t) => `"${t.label}"`).join(', ')}, but no action was specified (try on, off, brightness %, color, or effect).`,
     }
   }
 
-  const result = await applyPayloadToTarget(target, payload)
-  if (!result.ok) {
-    return { ok: false, action: 'target_control', message: `Failed to reach ${result.summary}.` }
+  if (ambiguousMatches.length > 0 && ambiguousMode === 'confirm') {
+    const queryLabel = ambiguousMatches.map((a) => a.seg).join(', ')
+    const cands = deduped.map(({ kind, id, label }) => ({ kind, id, label }))
+    const listLines = cands.map((c) => `- ${c.label}${c.kind !== 'device' ? ` [${c.kind}]` : ''}`)
+    return {
+      ok: true,
+      action: 'disambiguate',
+      query: queryLabel,
+      payload: finalAction.payload,
+      stripPattern: finalAction.stripPattern,
+      stripParams: finalAction.stripParams,
+      actionSummary: finalAction.actionSummary,
+      candidates: cands,
+      message: `Multiple targets match "${queryLabel}" for ${finalAction.actionSummary}:\n${listLines.join('\n')}\nChoose which target to update:`,
+    }
   }
 
-  const changes = []
-  if (payload.on !== undefined) changes.push(payload.on ? 'ON' : 'OFF')
-  if (briPct !== null) changes.push(`${briPct}%`)
-  if (color) changes.push(color.label)
-  if (effect) changes.push(effect.name)
-
+  const applyRes = await applyResolvedTargets(deduped, finalAction.payload, {
+    stripPattern: finalAction.stripPattern,
+    stripParams: finalAction.stripParams,
+    actionSummary: finalAction.actionSummary,
+  })
   return {
-    ok: true,
+    ok: applyRes.ok,
     action: 'target_control',
-    message: `Updated ${result.summary}: ${changes.join(', ')}.`,
+    message: applyRes.message,
   }
 }

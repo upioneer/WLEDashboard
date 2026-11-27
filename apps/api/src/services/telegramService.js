@@ -1,12 +1,20 @@
 import crypto from 'crypto'
 import { getDb } from '../db/database.js'
-import { executeAgentCommand, buildFleetStatusReport } from './agentCommandService.js'
+import {
+  executeAgentCommand,
+  buildFleetStatusReport,
+  applyPayloadToTarget,
+  applyResolvedTargets,
+} from './agentCommandService.js'
 import { logEvent } from './loggerService.js'
 
 const MAX_PENDING_CHATS = 20
 const PAIRING_TTL_MS = 10 * 60 * 1000
+const MAX_PENDING_DISAMBIGUATIONS = 50
+const DISAMBIGUATION_TTL_MS = 5 * 60 * 1000
 
 const pendingChats = new Map()
+const pendingDisambiguations = new Map()
 let activePairingCode = null // { code, expiresAt }
 let pollTimer = null
 let pollAbort = null
@@ -29,6 +37,17 @@ function setSetting(key, value) {
   getDb()
     .prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
     .run(key, String(value ?? ''))
+}
+
+export function getTelegramAmbiguousMode() {
+  return getSetting('telegram_ambiguous_mode', 'confirm') === 'auto' ? 'auto' : 'confirm'
+}
+
+export function setTelegramAmbiguousMode(mode) {
+  const normalized = String(mode || '').trim().toLowerCase() === 'auto' ? 'auto' : 'confirm'
+  setSetting('telegram_ambiguous_mode', normalized)
+  logEvent('info', 'telegram', `Set Telegram ambiguous match mode to ${normalized}`)
+  return normalized
 }
 
 export function redactBotToken(text, token) {
@@ -93,6 +112,100 @@ function recordPendingChat(from, chatId, previewText) {
     last_message: String(previewText || '').slice(0, 80),
     requested_at: new Date().toISOString(),
   })
+}
+
+function storePendingDisambiguation(chatIdStr, result) {
+  if (pendingDisambiguations.size >= MAX_PENDING_DISAMBIGUATIONS) {
+    const oldest = pendingDisambiguations.keys().next().value
+    if (oldest !== undefined) pendingDisambiguations.delete(oldest)
+  }
+  const actId = crypto.randomBytes(4).toString('hex')
+  pendingDisambiguations.set(actId, {
+    chatId: chatIdStr,
+    query: result.query || '',
+    payload: result.payload || {},
+    stripPattern: result.stripPattern || null,
+    stripParams: result.stripParams || {},
+    actionSummary: result.actionSummary || 'Update',
+    candidates: (result.candidates || []).map((c) => ({
+      kind: c.kind,
+      id: c.id,
+      label: c.label,
+    })),
+    expiresAt: Date.now() + DISAMBIGUATION_TTL_MS,
+  })
+  return actId
+}
+
+function buildDisambiguationKeyboard(actId, candidates, { includeAllButton = true } = {}) {
+  const rows = candidates.slice(0, 8).map((c, idx) => ([{
+    text: `${c.label}${c.kind !== 'device' ? ` [${c.kind}]` : ''}`,
+    callback_data: `tgact:${actId}:${idx}`,
+  }]))
+
+  if (includeAllButton && candidates.length > 1) {
+    rows.push([{
+      text: `All ${candidates.length} Matching`,
+      callback_data: `tgact:${actId}:all`,
+    }])
+  }
+  rows.push([{
+    text: 'Cancel',
+    callback_data: `tgact:${actId}:cancel`,
+  }])
+
+  return { inline_keyboard: rows }
+}
+
+function buildModeKeyboard() {
+  const current = getTelegramAmbiguousMode()
+  return {
+    inline_keyboard: [
+      [{
+        text: `${current === 'confirm' ? '[Active] ' : ''}Ask First (Recommended)`,
+        callback_data: 'tgmode:confirm',
+      }],
+      [{
+        text: `${current === 'auto' ? '[Active] ' : ''}Fast Auto-Match`,
+        callback_data: 'tgmode:auto',
+      }],
+      [{
+        text: 'Open Quick Menu',
+        callback_data: '/menu',
+      }],
+    ],
+  }
+}
+
+function buildOnboardingPrompt(chatIdStr, { isManualApprove = false } = {}) {
+  const modeLabel = getTelegramAmbiguousMode() === 'auto'
+    ? 'Fast Auto-Match'
+    : 'Ask First (Recommended)'
+  return [
+    isManualApprove
+      ? `Access approved. Chat ID ${chatIdStr} is now authorized for WLEDashboard.`
+      : `Pairing successful. Chat ID ${chatIdStr} is now authorized for WLEDashboard.`,
+    '',
+    `Choose how partial or multi-match commands (like "turn off office") should behave (currently ${modeLabel}):`,
+    '- Ask First (Recommended): Prompts with tap buttons so you can pick a single device, apply to all matches, or cancel.',
+    '- Fast Auto-Match: Immediately applies the command to every matching device.',
+    '',
+    'You can switch anytime with /mode, /help for commands, or /menu for quick controls.',
+  ].join('\n')
+}
+
+export async function sendTelegramOnboarding(chatId, { fetchImpl = globalThis.fetch, token: tokenOverride, isManualApprove = false } = {}) {
+  const token = (tokenOverride ?? getSetting('telegram_bot_token', '')).trim()
+  const replyText = buildOnboardingPrompt(String(chatId), { isManualApprove })
+  if (!token) {
+    return { sent: false, replyText }
+  }
+  await sendTelegramMessage(String(chatId), replyText, {
+    fetchImpl,
+    token,
+    replyMarkup: buildModeKeyboard(),
+  })
+  return { sent: true, replyText }
 }
 
 async function callTelegramApi(token, method, payload = undefined, { fetchImpl = globalThis.fetch, signal } = {}) {
@@ -178,6 +291,7 @@ export async function broadcastTelegramNotification(message, specificChatId = nu
 }
 
 function buildMenuKeyboard() {
+  const modeLabel = getTelegramAmbiguousMode() === 'auto' ? 'Fast Auto-Match' : 'Ask First'
   return {
     inline_keyboard: [
       [
@@ -188,6 +302,9 @@ function buildMenuKeyboard() {
         { text: 'Fleet Status', callback_data: '/status' },
         { text: 'Now Playing', callback_data: '/media' },
         { text: 'Weather', callback_data: '/weather' },
+      ],
+      [
+        { text: `Match Mode: ${modeLabel}`, callback_data: '/mode' },
       ],
     ],
   }
@@ -217,9 +334,8 @@ export async function handleTelegramUpdate(update, { fetchImpl = globalThis.fetc
     if (activePairingCode && Date.now() <= activePairingCode.expiresAt && providedCode === activePairingCode.code) {
       approveChatId(chatIdStr)
       activePairingCode = null
-      const replyText = `Pairing successful. Chat ID ${chatIdStr} is now authorized for WLEDashboard.\nSend /help or /menu to control your lights.`
-      if (token) await sendTelegramMessage(chatIdStr, replyText, { fetchImpl, token })
-      return { handled: true, authorized: true, paired: true, replyText }
+      const { replyText } = await sendTelegramOnboarding(chatIdStr, { fetchImpl, token })
+      return { handled: true, authorized: true, paired: true, onboarding: true, replyText }
     }
     const invalidReply = 'Invalid or expired pairing code. Generate a new 6-digit code in WLEDashboard Settings > Telegram Mobile Chat.'
     if (token) await sendTelegramMessage(chatIdStr, invalidReply, { fetchImpl, token })
@@ -238,6 +354,120 @@ export async function handleTelegramUpdate(update, { fetchImpl = globalThis.fetc
     return { handled: true, authorized: false, pending: true, replyText: pendingReply }
   }
 
+  // Inline callback: mode preference selection
+  const modeCbMatch = /^tgmode:(confirm|auto)$/i.exec(text)
+  if (modeCbMatch) {
+    const mode = setTelegramAmbiguousMode(modeCbMatch[1])
+    const modeLabel = mode === 'auto' ? 'Fast Auto-Match' : 'Ask First (Recommended)'
+    const replyText = `Partial-match mode set to: ${modeLabel}.\n${
+      mode === 'auto'
+        ? 'Multi-match commands (like "turn off office") will immediately control every matching target.'
+        : 'Multi-match commands (like "turn off office") will ask with tap buttons before acting.'
+    }\nYou can switch anytime with /mode.`
+    if (token) {
+      await sendTelegramMessage(chatIdStr, replyText, { fetchImpl, token })
+    }
+    return { handled: true, authorized: true, mode, replyText }
+  }
+
+  // Inline callback: disambiguation tap action
+  const actCbMatch = /^tgact:([a-f0-9]+):([0-9]+|all|cancel)$/i.exec(text)
+  if (actCbMatch) {
+    const actId = actCbMatch[1]
+    const choice = actCbMatch[2]
+    const pending = pendingDisambiguations.get(actId)
+    if (!pending || Date.now() > pending.expiresAt) {
+      pendingDisambiguations.delete(actId)
+      const expiredText = 'That selection expired. Please send your command again.'
+      if (token) await sendTelegramMessage(chatIdStr, expiredText, { fetchImpl, token })
+      return { handled: true, authorized: true, expired: true, replyText: expiredText }
+    }
+    if (pending.chatId !== chatIdStr) {
+      const wrongChatText = 'This selection belongs to another Telegram chat.'
+      if (token) await sendTelegramMessage(chatIdStr, wrongChatText, { fetchImpl, token })
+      return { handled: true, authorized: true, replyText: wrongChatText }
+    }
+
+    pendingDisambiguations.delete(actId)
+
+    if (choice === 'cancel') {
+      const cancelledText = 'Action cancelled.'
+      if (token) await sendTelegramMessage(chatIdStr, cancelledText, { fetchImpl, token })
+      return { handled: true, authorized: true, cancelled: true, replyText: cancelledText }
+    }
+
+    let actionResult
+    if (choice === 'all') {
+      actionResult = await applyResolvedTargets(pending.candidates, pending.payload, {
+        stripPattern: pending.stripPattern,
+        stripParams: pending.stripParams,
+        actionSummary: pending.actionSummary,
+      })
+    } else {
+      const idx = parseInt(choice, 10)
+      const chosen = pending.candidates[idx]
+      if (!chosen) {
+        const invalidChoiceText = 'Selection option was not valid. Please send your command again.'
+        if (token) await sendTelegramMessage(chatIdStr, invalidChoiceText, { fetchImpl, token })
+        return { handled: true, authorized: true, replyText: invalidChoiceText }
+      }
+      const single = await applyPayloadToTarget(chosen, pending.payload, {
+        stripPattern: pending.stripPattern,
+        stripParams: pending.stripParams,
+      })
+      actionResult = {
+        ok: single.ok,
+        message: single.ok
+          ? `Updated ${single.summary}: ${pending.actionSummary}.`
+          : `Failed to reach ${single.summary}.`,
+      }
+    }
+
+    if (token) {
+      await sendTelegramMessage(chatIdStr, actionResult.message, { fetchImpl, token })
+    }
+    return { handled: true, authorized: true, result: actionResult, replyText: actionResult.message }
+  }
+
+  // /mode [confirm|ask|auto|fast|toggle]
+  const modeSlashMatch = /^\/mode(?:@[a-z0-9_]+)?(?:\s+(confirm|ask|auto|fast|toggle))?$/i.exec(text)
+  if (modeSlashMatch) {
+    const arg = (modeSlashMatch[1] || '').toLowerCase()
+    if (!arg) {
+      const current = getTelegramAmbiguousMode()
+      const modeLabel = current === 'auto' ? 'Fast Auto-Match' : 'Ask First (Recommended)'
+      const replyText = [
+        `Current partial-match mode: ${modeLabel}.`,
+        '- Ask First (Recommended): Shows tap buttons when multiple targets match.',
+        '- Fast Auto-Match: Immediately applies commands to every matching target.',
+        '',
+        'Tap a button below or send /mode confirm or /mode auto.',
+      ].join('\n')
+      if (token) {
+        await sendTelegramMessage(chatIdStr, replyText, {
+          fetchImpl,
+          token,
+          replyMarkup: buildModeKeyboard(),
+        })
+      }
+      return { handled: true, authorized: true, mode: current, replyText }
+    }
+
+    let nextMode
+    if (arg === 'toggle') {
+      nextMode = getTelegramAmbiguousMode() === 'auto' ? 'confirm' : 'auto'
+    } else if (arg === 'auto' || arg === 'fast') {
+      nextMode = 'auto'
+    } else {
+      nextMode = 'confirm'
+    }
+    const saved = setTelegramAmbiguousMode(nextMode)
+    const modeLabel = saved === 'auto' ? 'Fast Auto-Match' : 'Ask First (Recommended)'
+    const replyText = `Switched partial-match mode to: ${modeLabel}.`
+    if (token) await sendTelegramMessage(chatIdStr, replyText, { fetchImpl, token })
+    return { handled: true, authorized: true, mode: saved, replyText }
+  }
+
   if (/^\/menu(?:@[a-z0-9_]+)?$/i.test(text)) {
     const replyText = `${buildFleetStatusReport()}\n\nSelect a quick control below or send a command.`
     if (token) {
@@ -251,7 +481,7 @@ export async function handleTelegramUpdate(update, { fetchImpl = globalThis.fetc
   }
 
   if (/^\/start(?:@[a-z0-9_]+)?$/i.test(text)) {
-    const res = await executeAgentCommand('/help')
+    const res = await executeAgentCommand('/help', { ambiguousMode: getTelegramAmbiguousMode() })
     if (token) {
       await sendTelegramMessage(chatIdStr, res.message, {
         fetchImpl,
@@ -262,7 +492,24 @@ export async function handleTelegramUpdate(update, { fetchImpl = globalThis.fetc
     return { handled: true, authorized: true, result: res, replyText: res.message }
   }
 
-  const result = await executeAgentCommand(text)
+  const ambiguousMode = getTelegramAmbiguousMode()
+  const result = await executeAgentCommand(text, { ambiguousMode })
+
+  if (
+    (result.action === 'disambiguate' || result.action === 'ambiguous_suggestions') &&
+    Array.isArray(result.candidates) &&
+    result.candidates.length > 0
+  ) {
+    const actId = storePendingDisambiguation(chatIdStr, result)
+    const replyMarkup = buildDisambiguationKeyboard(actId, result.candidates, {
+      includeAllButton: result.action === 'disambiguate',
+    })
+    if (token) {
+      await sendTelegramMessage(chatIdStr, result.message, { fetchImpl, token, replyMarkup })
+    }
+    return { handled: true, authorized: true, result, disambiguateId: actId, replyMarkup, replyText: result.message }
+  }
+
   if (token) {
     await sendTelegramMessage(chatIdStr, result.message, { fetchImpl, token })
   }
@@ -345,6 +592,7 @@ export function getTelegramStatus() {
     tokenConfigured: Boolean(token),
     running: botRunning,
     botUsername,
+    ambiguousMode: getTelegramAmbiguousMode(),
     allowedChatIds: parseAllowedChatIds(),
     pendingChats: [...pendingChats.values()],
     pairingCodeActive: activePairingCode && Date.now() <= activePairingCode.expiresAt
@@ -357,6 +605,7 @@ export function getTelegramStatus() {
 export function resetTelegramStateForTests() {
   stopTelegramBot()
   pendingChats.clear()
+  pendingDisambiguations.clear()
   activePairingCode = null
   lastUpdateOffset = 0
   botUsername = null

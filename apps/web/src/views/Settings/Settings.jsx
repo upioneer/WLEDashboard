@@ -57,6 +57,7 @@ const DEFAULTS = {
   telegram_enabled: '0',
   telegram_bot_token: '',
   telegram_allowed_chat_ids: '',
+  telegram_ambiguous_mode: 'confirm',
   agent_api_require_auth: '0',
   spatial_intro_enabled: 'true',
   advanced_mode: 'false',
@@ -233,6 +234,9 @@ export function Settings() {
       if (mStat) setMediaStatus(mStat)
       if (tgStat) {
         setTelegramStatus(tgStat)
+        if (tgStat.ambiguousMode && !s.telegram_ambiguous_mode) {
+          setSettings(prev => ({ ...prev, telegram_ambiguous_mode: tgStat.ambiguousMode }))
+        }
         if (tgStat.pairingCodeActive) setPairingCode(tgStat.pairingCodeActive)
       }
       setAgentCatalog({
@@ -1838,6 +1842,7 @@ export function Settings() {
                       enabled: val,
                       bot_token: settings.telegram_bot_token,
                       allowed_chat_ids: settings.telegram_allowed_chat_ids,
+                      ambiguous_mode: settings.telegram_ambiguous_mode || 'confirm',
                     })
                     setTelegramStatus(st)
                   } catch {}
@@ -1883,6 +1888,29 @@ export function Settings() {
               />
             </SettingField>
 
+            <SettingField
+              label="Partial & Multi-Match Mode"
+              hint="Choose whether partial names (e.g. &quot;turn off office&quot;) prompt with Telegram tap buttons or immediately toggle every match"
+              id="telegram_ambiguous_mode"
+            >
+              <select
+                id="telegram_ambiguous_mode"
+                className={styles.selectInput}
+                value={settings.telegram_ambiguous_mode || 'confirm'}
+                onChange={async (e) => {
+                  const val = e.target.value === 'auto' ? 'auto' : 'confirm'
+                  handleImmediateChange('telegram_ambiguous_mode', val)
+                  try {
+                    const st = await telegramApi.configure({ ambiguous_mode: val })
+                    setTelegramStatus(st)
+                  } catch {}
+                }}
+              >
+                <option value="confirm">Ask First with Tap Buttons (Recommended)</option>
+                <option value="auto">Fast Auto-Match (Control All Matching Targets)</option>
+              </select>
+            </SettingField>
+
             <div className={styles.mqttActionRow} style={{ gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
               <button
                 type="button"
@@ -1893,6 +1921,7 @@ export function Settings() {
                       enabled: settings.telegram_enabled === '1',
                       bot_token: settings.telegram_bot_token,
                       allowed_chat_ids: settings.telegram_allowed_chat_ids,
+                      ambiguous_mode: settings.telegram_ambiguous_mode || 'confirm',
                     })
                     setTelegramStatus(st)
                     addToast({ message: 'Telegram bot configuration applied', type: 'success' })
