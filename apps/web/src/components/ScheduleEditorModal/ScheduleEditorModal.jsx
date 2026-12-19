@@ -6,6 +6,7 @@ import { useStudioStore } from '../../stores/studioStore.js'
 import { sortedByName, sortedByLabel } from '../../lib/sort.js'
 import { hexToRgb, rgbToHex } from '../../lib/colors.js'
 import { buildSolidColorPayload, buildEffectPayload } from '../../lib/commands.js'
+import { useUIStore } from '../../stores/uiStore.js'
 import { STRIP_PATTERNS } from '../../lib/stripPatterns.js'
 import styles from './ScheduleEditorModal.module.css'
 
@@ -186,7 +187,9 @@ export function ScheduleEditorModal({ schedule = null, onClose, onSave }) {
 
     const resolvedTriggerVal = triggerType === 'weather'
       ? (WEATHER_CONDITIONS.some(w => w.value === triggerValue) ? triggerValue : 'thunderstorm')
-      : triggerValue
+      : (triggerType === 'time'
+          ? (/^\d{2}:\d{2}$/.test(triggerValue) ? triggerValue : '19:00')
+          : triggerValue)
 
     try {
       await onSave({
@@ -201,7 +204,8 @@ export function ScheduleEditorModal({ schedule = null, onClose, onSave }) {
         enabled,
       })
       onClose()
-    } catch {
+    } catch (err) {
+      useUIStore.getState().addToast({ message: err?.message || 'Failed to save schedule', type: 'error' })
       setSaving(false)
     }
   }
@@ -267,6 +271,8 @@ export function ScheduleEditorModal({ schedule = null, onClose, onSave }) {
                     setTriggerType(tt.value)
                     if (tt.value === 'weather' && !WEATHER_CONDITIONS.some(w => w.value === triggerValue)) {
                       setTriggerValue('thunderstorm')
+                    } else if (tt.value === 'time' && !/^\d{2}:\d{2}$/.test(triggerValue)) {
+                      setTriggerValue('19:00')
                     }
                   }}
                 >

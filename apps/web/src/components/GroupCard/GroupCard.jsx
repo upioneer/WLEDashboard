@@ -32,6 +32,7 @@ const TYPE_LABELS = {
 export function GroupCard({ group, onEdit }) {
   const sendGroupCommand = useGroupStore(s => s.sendGroupCommand)
   const removeGroup      = useGroupStore(s => s.removeGroup)
+  const groups           = useGroupStore(s => s.groups)
   const devices          = useDeviceStore(s => s.devices)
   const addToast         = useUIStore(s => s.addToast)
   const cardColorAccents = useUIStore(s => s.cardColorAccents)
@@ -39,8 +40,18 @@ export function GroupCard({ group, onEdit }) {
   const [contextMenu, setContextMenu] = useState(null)
   const [expanded, setExpanded]       = useState(false)
 
-  // Resolve devices in this group
-  const groupDevices = devices.filter(d => group.device_ids.includes(d.id))
+  // Resolve devices in this group (including nested child groups)
+  const memberIds = new Set()
+  const visit = (gid, seen = new Set()) => {
+    if (seen.has(gid)) return
+    seen.add(gid)
+    const g = gid === group.id ? group : groups.find(x => x.id === gid)
+    if (!g) return
+    for (const id of g.device_ids || []) memberIds.add(id)
+    for (const childId of g.child_group_ids || []) visit(childId, seen)
+  }
+  visit(group.id)
+  const groupDevices = devices.filter(d => memberIds.has(d.id))
   const onlineDevices = groupDevices.filter(d => d.is_online === 1)
   const activeDevices = onlineDevices.filter(d => d.liveState?.on)
 

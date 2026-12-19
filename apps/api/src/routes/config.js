@@ -1,5 +1,8 @@
 import { z } from 'zod'
 import { exportConfig, importConfig, BACKUP_CATEGORIES } from '../services/configService.js'
+import { restartAllPolling } from '../services/deviceService.js'
+import { stopAllStrips } from '../services/stripPlayer.js'
+import { stopTimeline } from '../services/timelinePlayer.js'
 
 const CATEGORY_KEYS = Object.keys(BACKUP_CATEGORIES)
 
@@ -32,7 +35,8 @@ const ImportSchema = z.object({
 export async function configRoutes(fastify) {
   // GET /api/config/export - JSON export of full dashboard state (all tables)
   fastify.get('/config/export', async (req, reply) => {
-    const config = exportConfig()
+    const includeSecrets = req.query?.include_secrets === '1' || req.query?.include_secrets === 'true'
+    const config = exportConfig({ includeSecrets })
     reply.header('Content-Type', 'application/json')
     reply.header('Content-Disposition', 'attachment; filename="wledashboard-backup.json"')
     return config
@@ -51,6 +55,9 @@ export async function configRoutes(fastify) {
 
     try {
       const result = importConfig(parsed.data, parsed.data.mode, { categories: parsed.data.categories })
+      stopTimeline()
+      await stopAllStrips({ restore: false }).catch(() => {})
+      restartAllPolling({ onlyIfActive: true })
       return result
     } catch (err) {
       return reply.code(400).send({ error: err.message ?? 'Import failed' })

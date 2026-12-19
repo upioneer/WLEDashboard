@@ -7,7 +7,20 @@ import { listRoutines, executeRoutineNow } from './automationService.js'
 
 let client = null
 let isConnected = false
+let unsubscribeDeviceEvents = null
 const DISCOVERY_PREFIX = 'homeassistant'
+
+export function stopMqttService() {
+  if (unsubscribeDeviceEvents) {
+    try { unsubscribeDeviceEvents() } catch {}
+    unsubscribeDeviceEvents = null
+  }
+  if (client) {
+    try { client.end(true) } catch {}
+    client = null
+  }
+  isConnected = false
+}
 
 export function getMqttStatus() {
   const db = getDb()
@@ -21,16 +34,13 @@ export function getMqttStatus() {
 }
 
 export function initMqttService() {
+  stopMqttService()
+
   const db = getDb()
   const enabled = db.prepare("SELECT value FROM settings WHERE key = 'mqtt_enabled'").get()?.value === '1'
   const brokerUrl = db.prepare("SELECT value FROM settings WHERE key = 'mqtt_broker_url'").get()?.value || 'mqtt://localhost:1883'
 
   if (!enabled) {
-    if (client) {
-      try { client.end() } catch {}
-      client = null
-    }
-    isConnected = false
     return
   }
 
@@ -64,7 +74,7 @@ export function initMqttService() {
   }
 
   // Subscribe to internal device state changes to push MQTT state to HA
-  subscribeDeviceState((deviceId, state) => {
+  unsubscribeDeviceEvents = subscribeDeviceState((deviceId, state) => {
     if (client && isConnected) {
       publishDeviceState(deviceId, state)
     }

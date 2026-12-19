@@ -165,6 +165,15 @@ export function resolveGroupDeviceIds(groupId, visited = new Set()) {
   if (visited.has(groupId)) return []
   visited.add(groupId)
 
+  if (isDemoMode() || groupId?.startsWith('demo-')) {
+    const group = getDemoGroups().find(g => g.id === groupId)
+    if (!group) return []
+    const direct = Array.isArray(group.device_ids) ? group.device_ids : []
+    const children = Array.isArray(group.child_group_ids) ? group.child_group_ids : []
+    const childDeviceIds = children.flatMap(cgId => resolveGroupDeviceIds(cgId, visited))
+    return [...new Set([...direct, ...childDeviceIds])]
+  }
+
   const db = getDb()
   const directDevices = db.prepare('SELECT device_id FROM group_members WHERE group_id = ?')
     .all(groupId).map(m => m.device_id)

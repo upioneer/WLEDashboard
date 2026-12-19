@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { groupsApi } from '../lib/api.js'
-import { mergeLiveState } from '../lib/commands.js'
+import { mergeLiveState, nextCommandSeq } from '../lib/commands.js'
 import { useDeviceStore, notifyExternalCommand } from './deviceStore.js'
 
 function collectGroupDeviceIds(groups, groupId, visited = new Set(), out = new Set()) {
@@ -38,7 +38,7 @@ export const useGroupStore = create((set, get) => ({
   },
 
   updateGroup: async (id, data) => {
-    const prev = get().groups
+    const prevGroup = get().groups.find(g => g.id === id)
     set(s => ({
       groups: s.groups.map(g => g.id === id ? { ...g, ...data } : g)
     }))
@@ -49,18 +49,30 @@ export const useGroupStore = create((set, get) => ({
         groups: s.groups.map(g => g.id === id ? { ...g, ...updated } : g)
       }))
     } catch {
-      set({ groups: prev })
+      if (prevGroup) {
+        set(s => ({
+          groups: s.groups.map(g => g.id === id ? prevGroup : g)
+        }))
+      }
       throw new Error('Failed to update group')
     }
   },
 
   removeGroup: async (id) => {
-    const prev = get().groups
+    const prevIdx = get().groups.findIndex(g => g.id === id)
+    const prevGroup = prevIdx >= 0 ? get().groups[prevIdx] : null
     set(s => ({ groups: s.groups.filter(g => g.id !== id) }))
     try {
       await groupsApi.delete(id)
     } catch {
-      set({ groups: prev })
+      if (prevGroup) {
+        set(s => {
+          if (s.groups.some(g => g.id === id)) return s
+          const next = [...s.groups]
+          next.splice(Math.min(prevIdx, next.length), 0, prevGroup)
+          return { groups: next }
+        })
+      }
       throw new Error('Failed to remove group')
     }
   },
@@ -94,6 +106,7 @@ export const useGroupStore = create((set, get) => ({
     affectedIds.forEach(devId => {
       const dev = deviceStore.devices.find(d => d.id === devId)
       if (dev && dev.is_online) {
+        nextCommandSeq(devId)
         deviceStore.patchLiveState(devId, mergeLiveState(dev.liveState, payload))
       }
     })

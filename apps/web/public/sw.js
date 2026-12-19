@@ -61,12 +61,20 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  // Navigation requests: Network-first, fall back to cached index.html
+  // Navigation requests: Network-first, cache fresh index.html, fall back to cached index.html
   if (event.request.mode === 'navigate') {
     event.respondWith(
-      fetch(event.request).catch(async () => {
+      fetch(event.request).then((networkResponse) => {
+        if (networkResponse && networkResponse.ok) {
+          const copy = networkResponse.clone()
+          event.waitUntil(
+            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy)).catch(() => {})
+          )
+        }
+        return networkResponse
+      }).catch(async () => {
         const cached = await caches.match('/index.html')
-        return cached || fetch(event.request)
+        return cached || Response.error()
       })
     )
     return
@@ -78,9 +86,9 @@ self.addEventListener('fetch', (event) => {
       const fetchPromise = fetch(event.request).then((networkResponse) => {
         if (networkResponse && networkResponse.status === 200) {
           const responseToCache = networkResponse.clone()
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseToCache)
-          }).catch(() => {})
+          event.waitUntil(
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseToCache)).catch(() => {})
+          )
         }
         return networkResponse
       }).catch((err) => {

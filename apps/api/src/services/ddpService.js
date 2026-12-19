@@ -1,6 +1,9 @@
 import dgram from 'dgram'
 
 const udpSocket = dgram.createSocket('udp4')
+udpSocket.on('error', () => {
+  // Quiet UDP socket error guard so relay errors do not crash the process
+})
 udpSocket.unref() // Fire-and-forget relay must not keep the process alive
 const DDP_PORT = 4048 // Direct Display Protocol UDP port
 

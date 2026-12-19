@@ -95,12 +95,14 @@ export async function spatialRoutes(fastify) {
     const parsed = UpdateRoomSchema.safeParse(req.body)
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() })
     const room = updateRoom(req.params.id, parsed.data)
+    if (!room) return reply.code(404).send({ error: 'Room not found' })
     return room
   })
 
   // DELETE /api/spatial/rooms/:id
   fastify.delete('/spatial/rooms/:id', async (req, reply) => {
-    deleteRoom(req.params.id)
+    const deleted = deleteRoom(req.params.id)
+    if (!deleted) return reply.code(404).send({ error: 'Room not found' })
     return reply.code(204).send()
   })
 
@@ -117,12 +119,14 @@ export async function spatialRoutes(fastify) {
     const parsed = UpdateAnchorSchema.safeParse(req.body)
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() })
     const anchor = updateAnchor(req.params.id, parsed.data)
+    if (!anchor) return reply.code(404).send({ error: 'Anchor not found' })
     return anchor
   })
 
   // DELETE /api/spatial/anchors/:id
   fastify.delete('/spatial/anchors/:id', async (req, reply) => {
-    deleteAnchor(req.params.id)
+    const deleted = deleteAnchor(req.params.id)
+    if (!deleted) return reply.code(404).send({ error: 'Anchor not found' })
     return reply.code(204).send()
   })
 }

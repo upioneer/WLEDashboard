@@ -19,10 +19,20 @@ export function getDb() {
   _db.pragma('journal_mode = WAL')
   _db.pragma('foreign_keys = ON')
   _db.pragma('synchronous = NORMAL')
+  _db.pragma('busy_timeout = 5000')
 
   applyMigrations(_db)
 
   return _db
+}
+
+export function closeDb() {
+  if (_db) {
+    try {
+      _db.close()
+    } catch {}
+    _db = null
+  }
 }
 
 export { DB_PATH, DATA_DIR }

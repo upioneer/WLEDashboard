@@ -10,7 +10,6 @@ from homeassistant.components.light import (
     ATTR_RGB_COLOR,
     ColorMode,
     LightEntity,
-    LightEntityFeature,
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -52,8 +51,7 @@ class WLEDashboardDeviceLight(CoordinatorEntity[WLEDashboardCoordinator], LightE
     """Representation of a direct WLED controller."""
 
     _attr_color_mode = ColorMode.RGB
-    _attr_supported_color_modes = {ColorMode.RGB, ColorMode.BRIGHTNESS, ColorMode.ONOFF}
-    _attr_supported_features = LightEntityFeature.EFFECT
+    _attr_supported_color_modes = {ColorMode.RGB}
 
     def __init__(self, coordinator: WLEDashboardCoordinator, device_id: str) -> None:
         """Initialize the device light."""
@@ -74,20 +72,20 @@ class WLEDashboardDeviceLight(CoordinatorEntity[WLEDashboardCoordinator], LightE
     @property
     def is_on(self) -> bool:
         """Return true if device is on."""
-        live_state = self.device_data.get("liveState", {})
+        live_state = self.device_data.get("liveState") or {}
         return bool(live_state.get("on", False))
 
     @property
     def brightness(self) -> int | None:
         """Return the brightness of the light."""
-        live_state = self.device_data.get("liveState", {})
+        live_state = self.device_data.get("liveState") or {}
         return live_state.get("bri")
 
     @property
     def rgb_color(self) -> tuple[int, int, int] | None:
         """Return the rgb color value."""
-        live_state = self.device_data.get("liveState", {})
-        segs = live_state.get("seg", [])
+        live_state = self.device_data.get("liveState") or {}
+        segs = live_state.get("seg") or []
         if segs and "col" in segs[0] and segs[0]["col"]:
             col = segs[0]["col"][0]
             if len(col) >= 3:
@@ -115,12 +113,20 @@ class WLEDashboardDeviceLight(CoordinatorEntity[WLEDashboardCoordinator], LightE
         cmd: dict[str, Any] = {"on": True}
         if ATTR_BRIGHTNESS in kwargs:
             cmd["bri"] = kwargs[ATTR_BRIGHTNESS]
+        seg0: dict[str, Any] = {}
         if ATTR_RGB_COLOR in kwargs:
             r, g, b = kwargs[ATTR_RGB_COLOR]
-            cmd["seg"] = [{"col": [[r, g, b]]}]
+            seg0["col"] = [[r, g, b]]
         if ATTR_EFFECT in kwargs:
-            # If effect index is provided
-            pass
+            eff = kwargs[ATTR_EFFECT]
+            if isinstance(eff, int) or (isinstance(eff, str) and eff.isdigit()):
+                seg0["fx"] = int(eff)
+            else:
+                seg0["fx"] = 0
+                seg0["fxName"] = str(eff)
+        if seg0:
+            seg0["id"] = 0
+            cmd["seg"] = [seg0]
         await self.coordinator.async_send_device_command(self.device_id, cmd)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
@@ -132,7 +138,7 @@ class WLEDashboardGroupLight(CoordinatorEntity[WLEDashboardCoordinator], LightEn
     """Representation of a WLEDashboard lighting group or zone."""
 
     _attr_color_mode = ColorMode.RGB
-    _attr_supported_color_modes = {ColorMode.RGB, ColorMode.BRIGHTNESS, ColorMode.ONOFF}
+    _attr_supported_color_modes = {ColorMode.RGB}
 
     def __init__(self, coordinator: WLEDashboardCoordinator, group_id: str) -> None:
         """Initialize the group light."""
@@ -156,8 +162,8 @@ class WLEDashboardGroupLight(CoordinatorEntity[WLEDashboardCoordinator], LightEn
         member_ids = self.group_data.get("device_ids", [])
         devices = self.coordinator.data.get("devices", {})
         for dev_id in member_ids:
-            dev = devices.get(dev_id, {})
-            if dev.get("liveState", {}).get("on"):
+            dev = devices.get(dev_id) or {}
+            if (dev.get("liveState") or {}).get("on"):
                 return True
         return False
 
@@ -191,7 +197,7 @@ class WLEDashboardRoomLight(CoordinatorEntity[WLEDashboardCoordinator], LightEnt
     """Representation of a 3D Spatial Room coordinating all anchored fixtures."""
 
     _attr_color_mode = ColorMode.RGB
-    _attr_supported_color_modes = {ColorMode.RGB, ColorMode.BRIGHTNESS, ColorMode.ONOFF}
+    _attr_supported_color_modes = {ColorMode.RGB}
 
     def __init__(self, coordinator: WLEDashboardCoordinator, room_id: str) -> None:
         """Initialize the room light."""
@@ -216,7 +222,7 @@ class WLEDashboardRoomLight(CoordinatorEntity[WLEDashboardCoordinator], LightEnt
         devices = self.coordinator.data.get("devices", {})
         for anchor in anchors:
             dev_id = anchor.get("device_id")
-            if dev_id and devices.get(dev_id, {}).get("liveState", {}).get("on"):
+            if dev_id and ((devices.get(dev_id) or {}).get("liveState") or {}).get("on"):
                 return True
         return False
 

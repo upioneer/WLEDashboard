@@ -168,3 +168,34 @@
 * [ ] Studio word clock designer: letter grid plus time grammar packs with live preview and DDP push to stock WLED matrices (clean room rewrite inspired by the MIT word clock usermod, no firmware flash required)
 * [ ] Buzzer control surface plus automation action: detect buzzer API capable devices, sound picker with test/stop, routine and schedule chime actions with quiet hours (requires user flashed buzzer build; ship with setup guide)
 
+## PLANNED: PERFORMANCE IMPROVEMENTS
+
+* [ ] Route level `React.lazy` code splitting for `SpatialView` and Studio tabs to cut initial bundle size
+* [ ] Granular Zustand selectors and `React.memo` on `DeviceCard` plus throttled WebSocket state batching to eliminate fleet wide re render cascades
+* [ ] Rewrite 2D Matrix Editor grid onto an HTML5 `<canvas>` element instead of hundreds of individual DOM cells
+* [ ] Server side TTL cache for GitHub latest WLED firmware release checks (avoid per browser rate limits)
+* [ ] Debounce Studio speed and intensity slider commands while scrubbing live devices
+* [ ] Zero allocation 30 FPS DDP streaming loop with cached Virtual Strip member metadata
+* [ ] Consolidate device polling to a single `/json` request, honor `websocket_preferred` setting, and reduce per poll SQLite `last_seen_at` write churn
+* [ ] Cache extracted RGB arrays only inside `mediaSyncService` `paletteCache` to shrink heap footprint
+
+## PLANNED: INFRASTRUCTURE, PACKAGING & DEPENDENCY HYGIENE
+
+* [ ] Remove legacy broken `apps/docker/` scaffold
+* [ ] Harden root `Dockerfile` with a non root user, explicit `HEALTHCHECK`, and a complete `.dockerignore`
+* [ ] Add multi architecture `linux/amd64` and `linux/arm64` Docker builds in `.github/workflows/docker-publish.yml`
+* [ ] Add pull request CI workflow running `npm test` and `npm run build`
+* [ ] Align dev port to `8301` across `docker-compose.yml` and Vite proxy configuration
+* [ ] Prune unused dependencies (`@tanstack/react-query`, `clsx`) from workspace manifests
+* [ ] Decide whether to finish or remove the `src-tauri` desktop packaging scaffold and empty placeholder folders
+* [ ] Plan major dependency upgrades to clear remaining `npm audit` findings (`@fastify/static@11`, `fastify@5.12.10`, `zod@4`, `uuid@14`, `vite@8`, `react-router-dom@7.18.8`, `node-vibrant`)
+
+## PLANNED: FEATURE FINISHING & NEW CAPABILITIES
+
+* [ ] Add `MobileNav` navigation parity for Virtual Strips and Advanced Mode views
+* [ ] Implement True Sync Groups so grouped devices mirror state changes bidirectionally
+* [ ] Virtual Strips v2: auto stop duration timer, per member fallback behaviors, and 2D matrix spanning
+* [ ] Home Assistant and MQTT v1.2 parity: expose Virtual Strips and Media Sync entities, fetch `effect_list` so `LightEntityFeature.EFFECT` can be re enabled cleanly, and redact MQTT broker credentials in status responses
+* [ ] Automation Engine v2: webhook trigger endpoints, state condition guards, and holiday calendar dates
+* [ ] Lightweight `apps/cli` companion tool for headless fleet control and scripting
+

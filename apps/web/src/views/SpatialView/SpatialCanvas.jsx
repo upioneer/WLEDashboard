@@ -299,7 +299,7 @@ function LightStripMesh({ anchor, room }) {
         controls.removeEventListener('dragging-changed', onDraggingChanged)
       }
     }
-  }, [isSelected, handleDragEnd, halfW, halfD, boundsPad])
+  }, [isSelected, target, handleDragEnd, halfW, halfD, boundsPad])
 
   return (
     <>
@@ -544,7 +544,14 @@ function RoomBox({ room, allRooms, isSelected, onSelect, setControlsEnabled }) {
         controls.removeEventListener('dragging-changed', onDraggingChanged)
       }
     }
-  }, [isSelected, handleDragEnd, allRooms, room.id, width, depth])
+  }, [isSelected, target, rotating, snapToGrid, handleDragEnd, allRooms, room.id, width, depth])
+
+  const roomBoxGeo = useMemo(() => new THREE.BoxGeometry(width, height, depth), [width, height, depth])
+  useEffect(() => () => roomBoxGeo.dispose(), [roomBoxGeo])
+
+  useEffect(() => () => {
+    document.body.style.cursor = 'default'
+  }, [])
 
   // Custom rotation handlers
   const handleCornerPointerDown = useCallback((e) => {
@@ -623,7 +630,7 @@ function RoomBox({ room, allRooms, isSelected, onSelect, setControlsEnabled }) {
 
         {/* Wireframe Walls */}
         <lineSegments position={[0, height / 2, 0]}>
-          <edgesGeometry args={[new THREE.BoxGeometry(width, height, depth)]} />
+          <edgesGeometry args={[roomBoxGeo]} />
           <lineBasicMaterial color={isColliding ? '#ef4444' : (isSelected ? '#8b5cf6' : '#2d3348')} linewidth={2} />
         </lineSegments>
 
@@ -675,7 +682,9 @@ export function SpatialCanvas({ unitSystem = 'imperial' }) {
     settingsApi.get().then(s => {
       setIntroActive(s.spatial_intro_enabled !== 'false' && s.spatial_intro_enabled !== false)
       setSwapMouse(s.spatial_swap_mouse === '1' || s.spatial_swap_mouse === true)
-    }).catch(() => {})
+    }).catch(() => {
+      setIntroActive(false)
+    })
   }, [])
 
   const handleIntroComplete = useCallback(() => {

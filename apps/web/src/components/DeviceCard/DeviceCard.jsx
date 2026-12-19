@@ -246,9 +246,21 @@ export function DeviceCard({
 
   useEffect(() => {
     return () => {
-      if (identifyTimerRef.current) clearTimeout(identifyTimerRef.current)
+      if (identifyTimerRef.current) {
+        clearTimeout(identifyTimerRef.current)
+        identifyTimerRef.current = null
+      }
+      if (savedStateRef.current) {
+        const snap = savedStateRef.current
+        savedStateRef.current = null
+        sendCommand(device.id, {
+          on: snap.on ?? true,
+          bri: snap.bri ?? 128,
+          seg: snap.seg ? snap.seg.map(s => ({ id: s.id ?? 0, fx: s.fx ?? 0, col: s.col, sx: s.sx, ix: s.ix })) : [{ id: 0, fx: 0 }],
+        })
+      }
     }
-  }, [])
+  }, [device.id, sendCommand])
 
   // Rename
   const startRename = useCallback(() => {
@@ -297,7 +309,12 @@ export function DeviceCard({
         color: fxId === 0 ? localColor : null,
         existingSegments: liveState.seg,
       })
-      await sendCommand(device.id, payload)
+      const res = await sendCommand(device.id, payload)
+      if (res?.stale) return
+      if (!res?.ok) {
+        addToast({ message: `Failed to apply effect to "${device.name}"`, type: 'error' })
+        return
+      }
       addToast({ message: `Effect set to ${fxName || `Effect ${fxId}`}`, type: 'success' })
     } catch (err) {
       addToast({ message: `Failed to apply effect: ${err.message}`, type: 'error' })
@@ -306,7 +323,12 @@ export function DeviceCard({
 
   const handleResetSolid = async () => {
     try {
-      await sendCommand(device.id, buildSolidColorPayload(localColor, { existingSegments: liveState.seg }))
+      const res = await sendCommand(device.id, buildSolidColorPayload(localColor, { existingSegments: liveState.seg }))
+      if (res?.stale) return
+      if (!res?.ok) {
+        addToast({ message: `Failed to reset "${device.name}" to Solid`, type: 'error' })
+        return
+      }
       setEditingChip(null)
       addToast({ message: `Reset "${device.name}" to Solid`, type: 'success' })
     } catch (err) {

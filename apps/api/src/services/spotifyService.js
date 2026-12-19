@@ -7,6 +7,7 @@ import {
 } from './mediaSyncService.js'
 
 let pollerTimeout = null
+let pollerGen = 0
 let accessToken = null
 let tokenExpiresAt = 0
 
@@ -74,6 +75,7 @@ export async function handleSpotifyCallback(code, originOrRedirectUri) {
       code,
       redirect_uri: redirectUri,
     }),
+    signal: AbortSignal.timeout(10000),
   })
 
   if (!res.ok) {
@@ -91,6 +93,7 @@ export async function handleSpotifyCallback(code, originOrRedirectUri) {
 }
 
 export function stopSpotifyPoller() {
+  pollerGen += 1
   if (pollerTimeout) {
     clearTimeout(pollerTimeout)
     pollerTimeout = null
@@ -128,6 +131,7 @@ async function refreshAccessToken(fetchImpl = globalThis.fetch) {
       grant_type: 'refresh_token',
       refresh_token: refreshToken,
     }),
+    signal: AbortSignal.timeout(10000),
   })
 
   if (!res.ok) {
@@ -155,6 +159,7 @@ export async function pollSpotifyOnce({ fetchImpl = globalThis.fetch } = {}) {
 
     const res = await fetchImpl('https://api.spotify.com/v1/me/player/currently-playing', {
       headers: { Authorization: 'Bearer ' + accessToken },
+      signal: AbortSignal.timeout(10000),
     })
 
     if (res.status === 429) {
@@ -201,8 +206,12 @@ export async function pollSpotifyOnce({ fetchImpl = globalThis.fetch } = {}) {
 
 export async function startSpotifyPoller() {
   stopSpotifyPoller()
+  const gen = pollerGen
   const result = await pollSpotifyOnce()
+  if (gen !== pollerGen) return
   const delay = result?.nextPollMs || 10000
-  pollerTimeout = setTimeout(startSpotifyPoller, delay)
+  pollerTimeout = setTimeout(() => {
+    if (gen === pollerGen) startSpotifyPoller()
+  }, delay)
   pollerTimeout.unref?.()
 }

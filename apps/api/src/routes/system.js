@@ -31,7 +31,8 @@ export async function systemRoutes(fastify) {
 
   // GET /api/system/logs - Activity stream and error logs
   fastify.get('/system/logs', async (req) => {
-    const limit = parseInt(req.query?.limit ?? '150', 10)
+    const rawLimit = parseInt(req.query?.limit ?? '150', 10)
+    const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(1000, rawLimit)) : 150
     const level = req.query?.level || null
     const logs = getSystemLogs(limit, level)
     return { logs, total: logs.length }

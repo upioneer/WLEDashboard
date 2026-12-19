@@ -8,6 +8,8 @@ import {
   deleteDrawing,
 } from '../services/matrixService.js'
 import { sendDdpRgbFrame } from '../services/ddpService.js'
+import { isBlockedMetadataOrUnspecified, isPrivateOrLocalHost } from '../services/urlSecurityService.js'
+import { listDevices } from '../services/deviceService.js'
 
 const CreateMatrixSchema = z.object({
   name: z.string().trim().min(1).max(64),
@@ -41,9 +43,19 @@ const SaveDrawingSchema = z.object({
 })
 
 const StreamDdpSchema = z.object({
-  target_ip: z.string().min(1),
-  pixels: z.array(z.array(z.number().min(0).max(255)).length(3)),
+  target_ip: z.string().ip({ version: 'v4' }),
+  pixels: z.array(z.array(z.number().min(0).max(255)).length(3)).max(4096),
 })
+
+function isAllowedDdpTarget(ip) {
+  if (isBlockedMetadataOrUnspecified(ip)) return false
+  if (isPrivateOrLocalHost(ip)) return true
+  try {
+    return listDevices().some((d) => d.ip_address === ip)
+  } catch {
+    return false
+  }
+}
 
 export async function matrixRoutes(fastify) {
   // GET /api/matrix/configs
@@ -95,6 +107,10 @@ export async function matrixRoutes(fastify) {
   fastify.post('/matrix/stream-ddp', async (req, reply) => {
     const parsed = StreamDdpSchema.safeParse(req.body)
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() })
+
+    if (!isAllowedDdpTarget(parsed.data.target_ip)) {
+      return reply.code(400).send({ error: 'DDP target IP must be a local/private address or a registered device' })
+    }
 
     sendDdpRgbFrame(parsed.data.target_ip, parsed.data.pixels)
     return reply.code(200).send({ status: 'sent' })

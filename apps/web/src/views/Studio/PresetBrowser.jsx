@@ -166,6 +166,7 @@ export function PresetBrowser() {
   // Color pickers fire continuously while dragging; trailing-edge debounce
   // keeps one preview per gesture instead of one per tick.
   const previewTimer = useRef(null)
+  useEffect(() => () => clearTimeout(previewTimer.current), [])
   const queuePreview = (overrides = {}) => {
     clearTimeout(previewTimer.current)
     previewTimer.current = setTimeout(() => applyPreview(overrides), 250)

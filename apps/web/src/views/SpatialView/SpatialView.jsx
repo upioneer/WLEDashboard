@@ -92,9 +92,8 @@ function SpatialSetupWizard({ onComplete }) {
                     className={styles.modalInput}
                     value={f.name}
                     onChange={e => {
-                      const nf = [...floors]
-                      nf[i].name = e.target.value
-                      setFloors(nf)
+                      const val = e.target.value
+                      setFloors(prev => prev.map((row, idx) => idx === i ? { ...row, name: val } : row))
                     }}
                     required
                   />
@@ -122,9 +121,8 @@ function SpatialSetupWizard({ onComplete }) {
                     type="checkbox"
                     checked={room.selected}
                     onChange={e => {
-                      const nr = [...rooms]
-                      nr[i].selected = e.target.checked
-                      setRooms(nr)
+                      const checked = e.target.checked
+                      setRooms(prev => prev.map((item, idx) => idx === i ? { ...item, selected: checked } : item))
                     }}
                   />
                   {room.name}
@@ -354,7 +352,7 @@ export function SpatialView() {
     } catch {
       addToast({ message: 'Failed to update light anchor position', type: 'error' })
     }
-  }, [editingAnchor, unitSystem, updateAnchor, addToast])
+  }, [editingAnchor, unitSystem, updateAnchor, addToast, devices, selectedRoomId])
 
   // Move Anchor to Another Room
   const handleMoveAnchorToRoom = useCallback(async (anchor, targetRoomId) => {

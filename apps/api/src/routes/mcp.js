@@ -22,6 +22,7 @@ export async function mcpRoutes(fastify) {
     if (!checkAgentAuth(req, reply)) return
     console.log('[mcp] New SSE connection established')
 
+    reply.hijack()
     const server = createMcpServer()
     const transport = new SSEServerTransport('/api/mcp/messages', reply.raw)
     await server.connect(transport)
@@ -34,8 +35,6 @@ export async function mcpRoutes(fastify) {
       sessions.delete(sessionId)
       try { server.close() } catch {}
     })
-
-    reply.hijack()
   })
 
   fastify.post('/mcp/messages', async (req, reply) => {
@@ -48,7 +47,7 @@ export async function mcpRoutes(fastify) {
       return
     }
 
-    await entry.transport.handlePostMessage(req.raw, reply.raw)
     reply.hijack()
+    await entry.transport.handlePostMessage(req.raw, reply.raw, req.body)
   })
 }

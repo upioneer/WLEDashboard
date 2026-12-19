@@ -8,6 +8,7 @@ import { playStrip, stopStrip } from './stripPlayer.js'
 import { playTimeline, stopTimeline } from './timelinePlayer.js'
 
 let schedulerTimer = null
+const runningSchedules = new Set()
 
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]
 
@@ -54,12 +55,20 @@ export function isSameUtcMinute(timestampStr, dateObj) {
   return normalized === target
 }
 
+function safeJsonParse(raw, fallback) {
+  try {
+    return JSON.parse(raw)
+  } catch {
+    return fallback
+  }
+}
+
 function hydrateScheduleRow(r) {
   if (!r) return null
   return {
     ...r,
     enabled: r.enabled === 1,
-    payload: JSON.parse(r.payload_json || '{}'),
+    payload: safeJsonParse(r.payload_json || '{}', {}),
     days_of_week: parseDaysOfWeek(r.days_of_week),
     offset_minutes: normalizeOffsetMinutes(r.offset_minutes),
   }
@@ -190,26 +199,32 @@ export async function executeTimelineAction(animationId, payload = {}) {
 }
 
 export async function executeScheduleAction(schedule) {
-  const { target_type, target_id, payload } = schedule
+  if (runningSchedules.has(schedule.id)) return
+  runningSchedules.add(schedule.id)
 
-  if (target_type === 'device') {
-    const device = getDevice(target_id)
-    if (device) await sendDeviceCommand(device, payload)
-  } else if (target_type === 'group') {
-    const group = getGroup(target_id)
-    if (group) await sendGroupCommand(group.id, payload)
-  } else if (target_type === 'strip') {
-    if (getStrip(target_id)) await executeStripAction(target_id, payload)
-  } else if (target_type === 'timeline') {
-    await executeTimelineAction(target_id, payload)
-  } else if (target_type === 'routine') {
-    await executeRoutineNow(target_id)
-  }
-
-  // Update last_run_at timestamp
+  // Stamp last_run_at before awaiting slow actions so the 30s tick cannot double-fire
   getDb().prepare(`
     UPDATE schedules SET last_run_at = datetime('now') WHERE id = ?
   `).run(schedule.id)
+
+  const { target_type, target_id, payload } = schedule
+  try {
+    if (target_type === 'device') {
+      const device = getDevice(target_id)
+      if (device) await sendDeviceCommand(device, payload)
+    } else if (target_type === 'group') {
+      const group = getGroup(target_id)
+      if (group) await sendGroupCommand(group.id, payload)
+    } else if (target_type === 'strip') {
+      if (getStrip(target_id)) await executeStripAction(target_id, payload)
+    } else if (target_type === 'timeline') {
+      await executeTimelineAction(target_id, payload)
+    } else if (target_type === 'routine') {
+      await executeRoutineNow(target_id)
+    }
+  } finally {
+    runningSchedules.delete(schedule.id)
+  }
 }
 
 export async function checkWeatherSchedules(conditionKey) {
@@ -240,7 +255,7 @@ export function listRoutines() {
   return rows.map(r => ({
     ...r,
     enabled: r.enabled === 1,
-    steps: JSON.parse(r.steps_json || '[]'),
+    steps: safeJsonParse(r.steps_json || '[]', []),
   }))
 }
 
@@ -251,7 +266,7 @@ export function getRoutine(id) {
   return {
     ...r,
     enabled: r.enabled === 1,
-    steps: JSON.parse(r.steps_json || '[]'),
+    steps: safeJsonParse(r.steps_json || '[]', []),
   }
 }
 
@@ -414,6 +429,7 @@ export async function checkSchedulesAt(now = new Date()) {
 export function startAutomationScheduler() {
   if (schedulerTimer) return
   schedulerTimer = setInterval(() => { checkSchedulesAt(new Date()) }, 30000)
+  schedulerTimer.unref?.()
   console.log('[automation] Automation scheduler started (30s interval)')
 }
 

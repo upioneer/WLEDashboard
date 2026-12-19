@@ -113,14 +113,14 @@ export function createFloor({ dwelling_id, name, elevation = 0 }) {
 
 // ─── Rooms ────────────────────────────────────────────────--------------------
 
-export function createRoom({ floor_id, name, width = 4.0, depth = 4.0, position_x = 0, position_y = 0 }) {
+export function createRoom({ floor_id, name, width = 4.0, depth = 4.0, position_x = 0, position_y = 0, rotation_y = 0 }) {
   const db = getDb()
   const id = uuidv4()
   const maxOrder = db.prepare('SELECT MAX(sort_order) AS m FROM rooms WHERE floor_id = ?').get(floor_id)?.m ?? -1
   db.prepare(`
-    INSERT INTO rooms (id, floor_id, name, width, depth, position_x, position_y, sort_order)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(id, floor_id, name, width, depth, position_x, position_y, maxOrder + 1)
+    INSERT INTO rooms (id, floor_id, name, width, depth, position_x, position_y, rotation_y, sort_order)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, floor_id, name, width, depth, position_x, position_y, rotation_y, maxOrder + 1)
   return db.prepare('SELECT * FROM rooms WHERE id = ?').get(id)
 }
 
@@ -144,6 +144,17 @@ export function deleteRoom(id) {
 }
 
 export function listRooms() {
+  if (isDemoMode()) {
+    const rooms = []
+    for (const d of getDemoSpatialHierarchy()) {
+      for (const f of d.floors || []) {
+        for (const r of f.rooms || []) {
+          rooms.push({ ...r, floor_name: f.name, dwelling_name: d.name })
+        }
+      }
+    }
+    return rooms
+  }
   const db = getDb()
   return db.prepare(`
     SELECT r.*, f.name as floor_name, d.name as dwelling_name
@@ -155,10 +166,16 @@ export function listRooms() {
 }
 
 export async function sendRoomCommand(roomId, payload) {
-  const db = getDb()
-  const anchors = db.prepare('SELECT device_id FROM anchors WHERE room_id = ? AND device_id IS NOT NULL').all(roomId)
-  const devIds = [...new Set(anchors.map(a => a.device_id))]
-  
+  let devIds = []
+  if (isDemoMode() || roomId?.startsWith('demo-')) {
+    const room = listRooms().find((r) => r.id === roomId)
+    devIds = [...new Set((room?.anchors || []).map((a) => a.device_id).filter(Boolean))]
+  } else {
+    const db = getDb()
+    const anchors = db.prepare('SELECT device_id FROM anchors WHERE room_id = ? AND device_id IS NOT NULL').all(roomId)
+    devIds = [...new Set(anchors.map(a => a.device_id))]
+  }
+
   const { getDevice, sendDeviceCommand } = await import('./deviceService.js')
   const promises = devIds.map(devId => {
     const dev = getDevice(devId)
@@ -184,10 +201,11 @@ export function createAnchor({ room_id, device_id = null, name, type = 'strip_li
 
 export function updateAnchor(id, data) {
   const db = getDb()
+  const hasDeviceId = Object.prototype.hasOwnProperty.call(data, 'device_id')
   db.prepare(`
     UPDATE anchors SET
       room_id    = COALESCE(?, room_id),
-      device_id  = COALESCE(?, device_id),
+      device_id  = CASE WHEN ? = 1 THEN ? ELSE device_id END,
       name       = COALESCE(?, name),
       type       = COALESCE(?, type),
       offset_x   = COALESCE(?, offset_x),
@@ -199,7 +217,8 @@ export function updateAnchor(id, data) {
     WHERE id = ?
   `).run(
     data.room_id ?? null,
-    data.device_id ?? null,
+    hasDeviceId ? 1 : 0,
+    hasDeviceId ? (data.device_id ?? null) : null,
     data.name ?? null,
     data.type ?? null,
     data.offset_x ?? null,

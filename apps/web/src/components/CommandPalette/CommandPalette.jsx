@@ -205,9 +205,18 @@ export function CommandPalette() {
     }
 
     if (item.kind === 'playTimeline') {
+      const target = devices.find((d) => d.is_online === 1) || devices[0]
+      if (!target) {
+        navigate('/studio')
+        return
+      }
       try {
-        await playTimeline(item.timelineId)
-        addToast({ message: `Started Studio timeline`, type: 'success' })
+        await playTimeline(item.timelineId, {
+          target_type: 'device',
+          target_id: target.id,
+          loop: false,
+        })
+        addToast({ message: `Started Studio timeline on ${target.name}`, type: 'success' })
       } catch {
         navigate('/studio')
       }

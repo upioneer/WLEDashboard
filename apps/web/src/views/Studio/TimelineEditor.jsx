@@ -80,6 +80,8 @@ export function TimelineEditor() {
     }
   }, [isPlaying, durationMs, setPlayheadMs])
 
+  useEffect(() => () => setPlaying(false), [setPlaying])
+
   // Sync the pinned PixelStripCanvas simulator to whichever keyframe is active at playheadMs
   const lastSyncedKfRef = useRef(null)
   useEffect(() => {
@@ -120,15 +122,15 @@ export function TimelineEditor() {
   }
 
   const handleUpdateKeyframe = (index, patch) => {
-    setKeyframes(prev => {
-      const next = prev.map((kf, i) => (i === index ? { ...kf, ...patch } : kf))
-      if (patch.time_ms !== undefined) {
-        const edited = next[index]
-        next.sort((a, b) => (a.time_ms ?? 0) - (b.time_ms ?? 0))
-        setSelectedKfIndex(next.indexOf(edited))
-      }
-      return next
-    })
+    const next = keyframes.map((kf, i) => (i === index ? { ...kf, ...patch } : kf))
+    let nextSelected = selectedKfIndex
+    if (patch.time_ms !== undefined) {
+      const edited = next[index]
+      next.sort((a, b) => (a.time_ms ?? 0) - (b.time_ms ?? 0))
+      nextSelected = next.indexOf(edited)
+    }
+    setKeyframes(next)
+    if (nextSelected !== selectedKfIndex) setSelectedKfIndex(nextSelected)
   }
 
   const handleDeleteKeyframe = (index) => {

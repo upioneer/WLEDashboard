@@ -778,10 +778,14 @@ export async function pollHomeAssistantMediaOnce({ fetchImpl = globalThis.fetch 
 
 // ─── Poller Lifecycle & Status ────────────────────────────────────────────────
 
-function scheduleLastfmLoop() {
+let mediaPollerGen = 0
+
+function scheduleLastfmLoop(gen) {
   if (pollerTimers.lastfm) clearTimeout(pollerTimers.lastfm)
   const run = async () => {
+    if (gen !== mediaPollerGen) return
     const res = await pollLastfmOnce()
+    if (gen !== mediaPollerGen) return
     const nextMs = res?.state?.is_playing ? 6000 : 15000
     pollerTimers.lastfm = setTimeout(run, nextMs)
     pollerTimers.lastfm.unref?.()
@@ -789,10 +793,12 @@ function scheduleLastfmLoop() {
   run().catch(() => {})
 }
 
-function scheduleListenBrainzLoop() {
+function scheduleListenBrainzLoop(gen) {
   if (pollerTimers.listenbrainz) clearTimeout(pollerTimers.listenbrainz)
   const run = async () => {
+    if (gen !== mediaPollerGen) return
     const res = await pollListenBrainzOnce()
+    if (gen !== mediaPollerGen) return
     const nextMs = res?.state?.is_playing ? 6000 : 15000
     pollerTimers.listenbrainz = setTimeout(run, nextMs)
     pollerTimers.listenbrainz.unref?.()
@@ -800,10 +806,12 @@ function scheduleListenBrainzLoop() {
   run().catch(() => {})
 }
 
-function scheduleHaLoop() {
+function scheduleHaLoop(gen) {
   if (pollerTimers.homeassistant) clearTimeout(pollerTimers.homeassistant)
   const run = async () => {
+    if (gen !== mediaPollerGen) return
     const res = await pollHomeAssistantMediaOnce()
+    if (gen !== mediaPollerGen) return
     const nextMs = res?.state?.is_playing ? 5000 : 12000
     pollerTimers.homeassistant = setTimeout(run, nextMs)
     pollerTimers.homeassistant.unref?.()
@@ -812,14 +820,17 @@ function scheduleHaLoop() {
 }
 
 export async function startMediaSync() {
+  const gen = ++mediaPollerGen
   const { startSpotifyPoller } = await import('./spotifyService.js')
+  if (gen !== mediaPollerGen) return
   startSpotifyPoller()
-  scheduleLastfmLoop()
-  scheduleListenBrainzLoop()
-  scheduleHaLoop()
+  scheduleLastfmLoop(gen)
+  scheduleListenBrainzLoop(gen)
+  scheduleHaLoop(gen)
 }
 
 export async function stopMediaSync() {
+  mediaPollerGen += 1
   for (const key of Object.keys(pollerTimers)) {
     if (pollerTimers[key]) {
       clearTimeout(pollerTimers[key])

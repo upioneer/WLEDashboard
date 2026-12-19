@@ -17,6 +17,7 @@ export function SearchBar({ value, onChange, filter = 'all', onFilter, resultCou
 
   // Sync controlled value
   useEffect(() => { setLocal(value ?? '') }, [value])
+  useEffect(() => () => clearTimeout(timer.current), [])
 
   const handleInput = useCallback((e) => {
     const v = e.target.value
@@ -26,6 +27,7 @@ export function SearchBar({ value, onChange, filter = 'all', onFilter, resultCou
   }, [onChange])
 
   const handleClear = useCallback(() => {
+    clearTimeout(timer.current)
     setLocal('')
     onChange?.('')
   }, [onChange])

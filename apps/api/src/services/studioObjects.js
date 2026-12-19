@@ -114,36 +114,63 @@ function coneSpiral({ height, radiusTop, radiusBottom, density, direction, start
   }
 }
 
+function validatePositiveCount(value, label, max = 1000) {
+  const n = Number(value)
+  if (!Number.isFinite(n) || n <= 0) {
+    throw new Error(`${label} must be a positive number.`)
+  }
+  if (n > max) {
+    throw new Error(`${label} cannot exceed ${max}.`)
+  }
+  return Math.floor(n)
+}
+
+function validatePositiveSpacing(value, label) {
+  const n = Number(value)
+  if (!Number.isFinite(n) || n <= 0) {
+    throw new Error(`${label} must be greater than 0.`)
+  }
+  return n
+}
+
 function coneRuns({ height, radiusTop, radiusBottom, density, direction, startOffset, runs = 8 }) {
+  const count = validatePositiveCount(runs, 'Runs')
   const step = 1 / density
   const points = []
   const meta = []
-  for (let i = 0; i < runs; i++) {
-    const theta = (i / runs) * 2 * Math.PI
+  for (let i = 0; i < count; i++) {
+    if (points.length >= MAX_POINTS) break
+    const theta = (i / count) * 2 * Math.PI
     const run = march(step, (t) => {
       const r = radiusTop + (radiusBottom - radiusTop) * t
       return [r * Math.cos(theta), height * (1 - t), r * Math.sin(theta)]
     })
-    meta.push({ start: points.length, end: points.length + run.length, lengthM: 0, count: run.length })
-    points.push(...run)
+    const remaining = MAX_POINTS - points.length
+    const kept = run.length > remaining ? run.slice(0, remaining) : run
+    meta.push({ start: points.length, end: points.length + kept.length, lengthM: 0, count: kept.length })
+    points.push(...kept)
   }
   return { points: applyOrder(points, direction, startOffset), runs: meta }
 }
 
 function coneRings({ height, radiusTop, radiusBottom, density, direction, startOffset, ringSpacing = 0.1 }) {
+  const spacing = validatePositiveSpacing(ringSpacing, 'Ring spacing')
   const points = []
   const meta = []
-  const levels = Math.max(1, Math.floor(height / ringSpacing))
+  const levels = Math.min(MAX_POINTS, Math.max(1, Math.floor(height / spacing)))
   for (let i = 0; i < levels; i++) {
+    if (points.length >= MAX_POINTS) break
     const t = (i + 0.5) / levels
     const r = radiusTop + (radiusBottom - radiusTop) * t
     const y = height * (1 - t)
     const n = Math.max(3, Math.round(2 * Math.PI * r * density))
+    const startIdx = points.length
     for (let k = 0; k < n; k++) {
+      if (points.length >= MAX_POINTS) break
       const theta = (k / n) * 2 * Math.PI
       points.push([r * Math.cos(theta), y, r * Math.sin(theta)])
     }
-    meta.push({ start: points.length - n, end: points.length, lengthM: 2 * Math.PI * r, count: n })
+    meta.push({ start: startIdx, end: points.length, lengthM: 2 * Math.PI * r, count: points.length - startIdx })
   }
   return { points: applyOrder(points, direction, startOffset), runs: meta }
 }
@@ -151,35 +178,43 @@ function coneRings({ height, radiusTop, radiusBottom, density, direction, startO
 // ─── Sphere ─────────────────────────────────────────────────────────────────
 
 function sphereRings({ radius, density, direction, startOffset, ringSpacing = 0.1 }) {
+  const spacing = validatePositiveSpacing(ringSpacing, 'Ring spacing')
   const points = []
   const meta = []
-  const levels = Math.max(1, Math.floor((2 * radius) / ringSpacing))
+  const levels = Math.min(MAX_POINTS, Math.max(1, Math.floor((2 * radius) / spacing)))
   for (let i = 0; i < levels; i++) {
+    if (points.length >= MAX_POINTS) break
     const y = radius - ((i + 0.5) / levels) * 2 * radius
     const r = Math.sqrt(Math.max(0, radius * radius - y * y))
     if (r < 1e-6) continue
     const n = Math.max(3, Math.round(2 * Math.PI * r * density))
+    const startIdx = points.length
     for (let k = 0; k < n; k++) {
+      if (points.length >= MAX_POINTS) break
       const theta = (k / n) * 2 * Math.PI
       points.push([r * Math.cos(theta), y, r * Math.sin(theta)])
     }
-    meta.push({ start: points.length - n, end: points.length, lengthM: 2 * Math.PI * r, count: n })
+    meta.push({ start: startIdx, end: points.length, lengthM: 2 * Math.PI * r, count: points.length - startIdx })
   }
   return { points: applyOrder(points, direction, startOffset), runs: meta }
 }
 
 function sphereRuns({ radius, density, direction, startOffset, runs = 12 }) {
+  const count = validatePositiveCount(runs, 'Runs')
   const step = 1 / density
   const points = []
   const meta = []
-  for (let i = 0; i < runs; i++) {
-    const theta = (i / runs) * 2 * Math.PI
+  for (let i = 0; i < count; i++) {
+    if (points.length >= MAX_POINTS) break
+    const theta = (i / count) * 2 * Math.PI
     const run = march(step, (t) => {
       const phi = Math.PI * t
       return [radius * Math.sin(phi) * Math.cos(theta), radius * Math.cos(phi), radius * Math.sin(phi) * Math.sin(theta)]
     })
-    meta.push({ start: points.length, end: points.length + run.length, lengthM: 0, count: run.length })
-    points.push(...run)
+    const remaining = MAX_POINTS - points.length
+    const kept = run.length > remaining ? run.slice(0, remaining) : run
+    meta.push({ start: points.length, end: points.length + kept.length, lengthM: 0, count: kept.length })
+    points.push(...kept)
   }
   return { points: applyOrder(points, direction, startOffset), runs: meta }
 }
@@ -198,30 +233,37 @@ function boxFrame({ width, height, depth, density, direction, startOffset }) {
   const points = []
   const meta = []
   for (const [a, b] of edges) {
+    if (points.length >= MAX_POINTS) break
     const p0 = corners[a]
     const p1 = corners[b]
     const len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2])
     const n = Math.max(1, Math.round(len * density))
+    const startIdx = points.length
     for (let k = 0; k < n; k++) {
+      if (points.length >= MAX_POINTS) break
       const t = n === 1 ? 0 : k / (n - 1)
       points.push([p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t, p0[2] + (p1[2] - p0[2]) * t])
     }
-    meta.push({ start: points.length - n, end: points.length, lengthM: len, count: n })
+    meta.push({ start: startIdx, end: points.length, lengthM: len, count: points.length - startIdx })
   }
   return { points: applyOrder(points, direction, startOffset), runs: meta }
 }
 
 function boxColumns({ width, height, depth, density, direction, startOffset, columns = 4 }) {
+  const count = validatePositiveCount(columns, 'Columns')
   const step = 1 / density
   const points = []
   const meta = []
   for (let f = 0; f < 2; f++) {
     const z = f === 0 ? -depth / 2 : depth / 2
-    for (let i = 0; i < columns; i++) {
-      const x = columns === 1 ? 0 : -width / 2 + (i / (columns - 1)) * width
+    for (let i = 0; i < count; i++) {
+      if (points.length >= MAX_POINTS) break
+      const x = count === 1 ? 0 : -width / 2 + (i / (count - 1)) * width
       const run = march(step, (t) => [x, height / 2 - t * height, z])
-      meta.push({ start: points.length, end: points.length + run.length, lengthM: 0, count: run.length })
-      points.push(...run)
+      const remaining = MAX_POINTS - points.length
+      const kept = run.length > remaining ? run.slice(0, remaining) : run
+      meta.push({ start: points.length, end: points.length + kept.length, lengthM: 0, count: kept.length })
+      points.push(...kept)
     }
   }
   return { points: applyOrder(points, direction, startOffset), runs: meta }
@@ -230,32 +272,40 @@ function boxColumns({ width, height, depth, density, direction, startOffset, col
 // ─── Plane ──────────────────────────────────────────────────────────────────
 
 function planeSerpentine({ width, height, density, direction, startOffset, rowSpacing = 0.05 }) {
+  const spacing = validatePositiveSpacing(rowSpacing, 'Row spacing')
   const points = []
   const meta = []
-  const rows = Math.max(1, Math.floor(height / rowSpacing))
+  const rows = Math.min(MAX_POINTS, Math.max(1, Math.floor(height / spacing)))
   for (let i = 0; i < rows; i++) {
+    if (points.length >= MAX_POINTS) break
     const y = height / 2 - ((i + 0.5) / rows) * height
     const n = Math.max(1, Math.round(width * density))
     const leftToRight = i % 2 === 0
+    const startIdx = points.length
     for (let k = 0; k < n; k++) {
+      if (points.length >= MAX_POINTS) break
       const t = n === 1 ? 0 : k / (n - 1)
       const x = (leftToRight ? -width / 2 + t * width : width / 2 - t * width)
       points.push([x, y, 0])
     }
-    meta.push({ start: points.length - n, end: points.length, lengthM: width, count: n })
+    meta.push({ start: startIdx, end: points.length, lengthM: width, count: points.length - startIdx })
   }
   return { points: applyOrder(points, direction, startOffset), runs: meta }
 }
 
 function planeColumns({ width, height, density, direction, startOffset, columns = 8 }) {
+  const count = validatePositiveCount(columns, 'Columns')
   const step = 1 / density
   const points = []
   const meta = []
-  for (let i = 0; i < columns; i++) {
-    const x = columns === 1 ? 0 : -width / 2 + (i / (columns - 1)) * width
+  for (let i = 0; i < count; i++) {
+    if (points.length >= MAX_POINTS) break
+    const x = count === 1 ? 0 : -width / 2 + (i / (count - 1)) * width
     const run = march(step, (t) => [x, height / 2 - t * height, 0])
-    meta.push({ start: points.length, end: points.length + run.length, lengthM: 0, count: run.length })
-    points.push(...run)
+    const remaining = MAX_POINTS - points.length
+    const kept = run.length > remaining ? run.slice(0, remaining) : run
+    meta.push({ start: points.length, end: points.length + kept.length, lengthM: 0, count: kept.length })
+    points.push(...kept)
   }
   return { points: applyOrder(points, direction, startOffset), runs: meta }
 }
@@ -416,9 +466,13 @@ export function deleteObject(id) {
 }
 
 function fromRow(row) {
+  let dims = {}
+  let options = {}
+  try { dims = JSON.parse(row.dims_json || '{}') } catch {}
+  try { options = JSON.parse(row.options_json || '{}') } catch {}
   return {
     ...row,
-    dims: JSON.parse(row.dims_json || '{}'),
-    options: JSON.parse(row.options_json || '{}'),
+    dims,
+    options,
   }
 }

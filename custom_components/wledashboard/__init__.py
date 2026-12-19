@@ -66,12 +66,35 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await coordinator.async_sync_weather_now()
 
     async def handle_apply_palette(call: ServiceCall) -> None:
-        palette_id = call.data.get(ATTR_PALETTE_ID)
+        palette_id = str(call.data.get(ATTR_PALETTE_ID, "")).strip()
         target_group = call.data.get(ATTR_GROUP_ID)
         target_room = call.data.get(ATTR_ROOM_ID)
         target_dev = call.data.get(ATTR_DEVICE_ID)
 
-        payload = {"ps": palette_id} if palette_id else {}
+        if not palette_id:
+            return
+
+        if palette_id.isdigit():
+            payload: dict[str, Any] = {"on": True, "seg": [{"id": 0, "pal": int(palette_id)}]}
+        else:
+            palettes = await coordinator.async_request("GET", "/studio/palettes")
+            match = next(
+                (p for p in (palettes or []) if p.get("id") == palette_id or str(p.get("name", "")).lower() == palette_id.lower()),
+                None,
+            )
+            colors = []
+            for hex_color in (match or {}).get("colors") or []:
+                h = str(hex_color).lstrip("#")
+                if len(h) == 6:
+                    try:
+                        colors.append([int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)])
+                    except ValueError:
+                        continue
+            if not colors:
+                _LOGGER.warning("Palette '%s' not found or has no valid hex colors", palette_id)
+                return
+            payload = {"on": True, "seg": [{"id": 0, "col": colors[:3]}]}
+
         if target_group:
             await coordinator.async_send_group_command(target_group, payload)
         elif target_room:
@@ -121,5 +144,14 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         coordinator: WLEDashboardCoordinator = hass.data[DOMAIN].pop(entry.entry_id)
         await coordinator.async_close()
+        if not hass.data[DOMAIN]:
+            for service_name in (
+                SERVICE_EXECUTE_ROUTINE,
+                SERVICE_SIMULATE_WEATHER,
+                SERVICE_SYNC_WEATHER_NOW,
+                SERVICE_APPLY_PALETTE,
+            ):
+                if hass.services.has_service(DOMAIN, service_name):
+                    hass.services.async_remove(DOMAIN, service_name)
 
     return unload_ok

@@ -127,7 +127,13 @@ export const studioApi = {
   updateAnimation: (id, data) => request('PATCH', `/studio/animations/${id}`, data),
   deleteAnimation: (id) => request('DELETE', `/studio/animations/${id}`),
   playAnimation: (id, data) => request('POST', `/studio/animations/${id}/play`, data),
-  stopAnimation: (filter) => request('POST', '/studio/animations/stop', filter ? { filter } : {}),
+  stopAnimation: (filter) => request(
+    'POST',
+    '/studio/animations/stop',
+    typeof filter === 'string'
+      ? { animation_id: filter }
+      : (filter && typeof filter === 'object' ? filter : {}),
+  ),
   animationStatus: () => request('GET', '/studio/animations/status'),
   listPalettes: () => request('GET', '/studio/palettes'),
   createPalette: (data) => request('POST', '/studio/palettes', data),

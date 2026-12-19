@@ -16,8 +16,8 @@ try {
   APP_VERSION = pkg.version || APP_VERSION
 } catch (_) {}
 
-import { getDb } from './db/database.js'
-import { startAllPolling, subscribe } from './services/deviceService.js'
+import { getDb, closeDb } from './db/database.js'
+import { startAllPolling, stopAllPolling, subscribe } from './services/deviceService.js'
 import { startDiscovery, stopDiscovery } from './services/discoveryService.js'
 import { deviceRoutes } from './routes/devices.js'
 import { settingsRoutes } from './routes/settings.js'
@@ -39,11 +39,11 @@ import { mediaRoutes } from './routes/media.js'
 import { telegramRoutes } from './routes/telegram.js'
 import { weatherRoutes } from './routes/weather.js'
 import { systemRoutes } from './routes/system.js'
-import { initMqttService } from './services/mqttService.js'
+import { initMqttService, stopMqttService } from './services/mqttService.js'
 import { startAutomationScheduler, stopAutomationScheduler } from './services/automationService.js'
 import { startMediaSync, stopMediaSync, subscribeToMedia, getCurrentMediaState } from './services/mediaSyncService.js'
 import { startTelegramBot, stopTelegramBot } from './services/telegramService.js'
-import { startWeatherPoller, subscribeToWeather, getCurrentWeatherState } from './services/weatherService.js'
+import { startWeatherPoller, stopWeatherPoller, subscribeToWeather, getCurrentWeatherState } from './services/weatherService.js'
 
 // ─── Configuration ────────────────────────────────────────────────────────────
 
@@ -55,7 +55,7 @@ const IS_PROD = process.env.NODE_ENV === 'production'
 // ─── Server Setup ─────────────────────────────────────────────────────────────
 
 const fastify = Fastify({
-  trustProxy: true,
+  trustProxy: process.env.TRUST_PROXY === 'true' || process.env.TRUST_PROXY === '1',
   logger: IS_PROD
     ? true
     : {
@@ -99,9 +99,13 @@ if (distPath) {
     root: distPath,
     prefix: '/',
   })
-  // SPA fallback: return index.html for all non-API routes
-  fastify.setNotFoundHandler((_req, reply) => {
-    reply.sendFile('index.html')
+  // SPA fallback: return index.html for non-API routes; preserve 404 JSON for /api/*
+  fastify.setNotFoundHandler((req, reply) => {
+    const pathname = (req.url || '').split('?')[0]
+    if (pathname === '/api' || pathname.startsWith('/api/')) {
+      return reply.code(404).send({ error: 'API route not found' })
+    }
+    return reply.sendFile('index.html')
   })
 } else {
   fastify.log.warn('Static web frontend directory not found. Running in API-only mode.')
@@ -143,53 +147,80 @@ await fastify.register(async (api) => {
 fastify.get('/ws', { websocket: true }, (socket) => {
   console.log('[ws] Client connected')
 
+  let cleaned = false
+  let isAlive = true
+
+  const safeSend = (payload) => {
+    if (socket.readyState === socket.OPEN) {
+      try {
+        socket.send(JSON.stringify(payload))
+      } catch {}
+    }
+  }
+
   const currentMedia = getCurrentMediaState()
-  socket.send(JSON.stringify({ type: 'media_update', state: currentMedia }))
-  socket.send(JSON.stringify({ type: 'spotify_update', state: currentMedia }))
+  safeSend({ type: 'media_update', state: currentMedia })
+  safeSend({ type: 'spotify_update', state: currentMedia })
 
   const currentWeather = getCurrentWeatherState()
-  socket.send(JSON.stringify({ type: 'weather_update', state: currentWeather }))
+  safeSend({ type: 'weather_update', state: currentWeather })
 
-  socket.send(JSON.stringify({ type: 'timeline_update', status: getTimelineStatus() }))
+  safeSend({ type: 'timeline_update', status: getTimelineStatus() })
 
   const unsubscribeDevices = subscribe((deviceId, state) => {
-    if (socket.readyState === socket.OPEN) {
-      socket.send(JSON.stringify({ type: 'state_update', deviceId, state }))
-    }
+    safeSend({ type: 'state_update', deviceId, state })
   })
 
   const unsubscribeMedia = subscribeToMedia((state) => {
-    if (socket.readyState === socket.OPEN) {
-      socket.send(JSON.stringify({ type: 'media_update', state }))
-      socket.send(JSON.stringify({ type: 'spotify_update', state }))
-    }
+    safeSend({ type: 'media_update', state })
+    safeSend({ type: 'spotify_update', state })
   })
 
   const unsubscribeWeather = subscribeToWeather((state) => {
-    if (socket.readyState === socket.OPEN) {
-      socket.send(JSON.stringify({ type: 'weather_update', state }))
-    }
+    safeSend({ type: 'weather_update', state })
   })
 
   const unsubscribeStrips = subscribeStrips((event) => {
-    if (socket.readyState === socket.OPEN) {
-      socket.send(JSON.stringify({ type: 'strip_update', ...event }))
-    }
+    safeSend({ type: 'strip_update', ...event })
   })
 
   const unsubscribeTimelines = subscribeTimelines((status) => {
-    if (socket.readyState === socket.OPEN) {
-      socket.send(JSON.stringify({ type: 'timeline_update', status }))
-    }
+    safeSend({ type: 'timeline_update', status })
   })
 
-  socket.on('close', () => {
-    console.log('[ws] Client disconnected')
+  const heartbeat = setInterval(() => {
+    if (!isAlive) {
+      try { socket.terminate() } catch {}
+      cleanup()
+      return
+    }
+    isAlive = false
+    try { socket.ping() } catch {}
+  }, 30000)
+  heartbeat.unref?.()
+
+  socket.on('pong', () => {
+    isAlive = true
+  })
+
+  const cleanup = () => {
+    if (cleaned) return
+    cleaned = true
+    clearInterval(heartbeat)
     unsubscribeDevices()
     unsubscribeMedia()
     unsubscribeWeather()
     unsubscribeStrips()
     unsubscribeTimelines()
+  }
+
+  socket.on('error', () => {
+    cleanup()
+  })
+
+  socket.on('close', () => {
+    console.log('[ws] Client disconnected')
+    cleanup()
   })
 })
 
@@ -234,27 +265,26 @@ async function start() {
 
 // ─── Graceful Shutdown ────────────────────────────────────────────────────────
 
-process.on('SIGINT', async () => {
-  console.log('\n[server] Shutting down...')
+let shuttingDown = false
+async function shutdown(signal) {
+  if (shuttingDown) return
+  shuttingDown = true
+  console.log(`\n[server] Shutting down (${signal})...`)
   stopDiscovery()
   stopAutomationScheduler()
   stopTelegramBot()
+  stopWeatherPoller()
+  stopMqttService()
+  stopAllPolling()
   await stopMediaSync().catch(() => {})
   stopTimeline()
   await stopAllStrips({ restore: false }).catch(() => {})
   await fastify.close()
+  closeDb()
   process.exit(0)
-})
+}
 
-process.on('SIGTERM', async () => {
-  stopDiscovery()
-  stopAutomationScheduler()
-  stopTelegramBot()
-  await stopMediaSync().catch(() => {})
-  stopTimeline()
-  await stopAllStrips({ restore: false }).catch(() => {})
-  await fastify.close()
-  process.exit(0)
-})
+process.on('SIGINT', () => { shutdown('SIGINT') })
+process.on('SIGTERM', () => { shutdown('SIGTERM') })
 
 start()

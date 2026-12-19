@@ -102,7 +102,6 @@ export const ACP_AGENTS = [
       'trigger_weather_sync',
       'get_telegram_status',
       'send_telegram_notification',
-      'chat_command',
     ],
     input_schema: {
       text: 'Status query (e.g. "/status", "list devices", "weather")',
@@ -194,6 +193,20 @@ function parseJsonToolInstruction(part) {
   return null
 }
 
+function isReadOnlyTextQuery(text) {
+  const cleaned = String(text || '').trim().toLowerCase()
+  if (!cleaned) return false
+  if (/^\/(status|devices|groups|rooms|strips|routines|media|weather|help)(?:@[a-z0-9_]+)?\s*$/i.test(cleaned)) {
+    return true
+  }
+  const readOnlyPhrases = [
+    'status', 'fleet status', 'list devices', 'devices', 'list groups', 'groups',
+    'list rooms', 'rooms', 'list strips', 'strips', 'list routines', 'routines',
+    'weather', 'media', 'now playing', 'what is playing', 'help',
+  ]
+  return readOnlyPhrases.includes(cleaned)
+}
+
 async function executeRunWork(run, agent, input) {
   if (run.status === 'cancelling' || run.status === 'cancelled') {
     run.status = 'cancelled'
@@ -249,6 +262,16 @@ async function executeRunWork(run, agent, input) {
         }
       } else {
         const textStr = typeof part.content === 'string' ? part.content : JSON.stringify(part.content ?? '')
+        if (!agent.allowed_tools.includes('chat_command') && !isReadOnlyTextQuery(textStr)) {
+          const deniedMsg = {
+            role: 'agent',
+            content_type: 'text/plain',
+            content: `Agent "${agent.name}" is read-only and cannot execute lighting mutation commands.`,
+          }
+          outputs.push(deniedMsg)
+          emitRunEvent(run, 'message.completed', deniedMsg)
+          throw new Error(deniedMsg.content)
+        }
         const res = await executeAgentCommand(textStr)
         const outPart = {
           role: 'agent',

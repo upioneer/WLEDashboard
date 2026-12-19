@@ -141,6 +141,12 @@ function DeviceRow({
   const [ip, setIp]       = useState(device.ip_address)
   const [leds, setLeds]   = useState(device.led_count ?? '')
 
+  useEffect(() => {
+    setName(device.name)
+    setIp(device.ip_address)
+    setLeds(device.led_count ?? '')
+  }, [isEditing, device.name, device.ip_address, device.led_count])
+
   const isOnline = device.is_online === 1
   const isOutdated = isDeviceFirmwareOutdated(device, effectiveLatestVersion)
 

@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { useSpring } from '../../lib/spring.js'
 import styles from './Toggle.module.css'
 
@@ -11,10 +11,12 @@ export function Toggle({ checked = false, onChange, disabled = false, id, label 
   const [knobX, setKnobX] = useSpring(checked ? KNOB_TRAVEL : 0, 'bouncy')
   const prevChecked = useRef(checked)
 
-  if (prevChecked.current !== checked) {
-    prevChecked.current = checked
-    setKnobX(checked ? KNOB_TRAVEL : 0)
-  }
+  useEffect(() => {
+    if (prevChecked.current !== checked) {
+      prevChecked.current = checked
+      setKnobX(checked ? KNOB_TRAVEL : 0)
+    }
+  }, [checked, setKnobX])
 
   const handleClick = useCallback((e) => {
     e.preventDefault()

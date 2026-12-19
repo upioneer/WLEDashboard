@@ -4,6 +4,8 @@ import { listGroups, sendGroupCommand } from './groupService.js'
 import { checkWeatherSchedules } from './automationService.js'
 
 let pollerTimeout = null
+let pollerGen = 0
+let pollerRunning = false
 let currentWeatherState = null
 const subscribers = new Set()
 
@@ -197,7 +199,7 @@ export async function applyWeatherToSyncTargets(wledPayload) {
   await Promise.all(promises)
 }
 
-export async function pollWeather(forceSync = false) {
+export async function pollWeather(forceSync = false, gen = pollerGen) {
   const db = getDb()
   const apiKey = db.prepare('SELECT value FROM settings WHERE key = ?').get('openweathermap_api_key')?.value
   const lat = db.prepare('SELECT value FROM settings WHERE key = ?').get('latitude')?.value
@@ -210,12 +212,13 @@ export async function pollWeather(forceSync = false) {
       updated_at: new Date().toISOString(),
     }
     notifySubscribers(getCurrentWeatherState())
-    return scheduleNext(60000)
+    if (pollerRunning && gen === pollerGen) scheduleNext(60000, gen)
+    return
   }
 
   try {
     const url = `https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lon}&appid=${apiKey}`
-    const res = await fetch(url)
+    const res = await fetch(url, { signal: AbortSignal.timeout(10000) })
 
     if (res.ok) {
       const data = await res.json()
@@ -281,7 +284,9 @@ export async function pollWeather(forceSync = false) {
   }
 
   // Poll every 15 minutes
-  scheduleNext(15 * 60 * 1000)
+  if (pollerRunning && gen === pollerGen) {
+    scheduleNext(15 * 60 * 1000, gen)
+  }
 }
 
 export async function testWeatherCondition(conditionKey) {
@@ -290,17 +295,24 @@ export async function testWeatherCondition(conditionKey) {
   return { success: true, condition: conditionKey, payload: wledPayload }
 }
 
-function scheduleNext(ms) {
+function scheduleNext(ms, gen = pollerGen) {
   if (pollerTimeout) clearTimeout(pollerTimeout)
-  pollerTimeout = setTimeout(() => pollWeather(), ms)
+  if (!pollerRunning || gen !== pollerGen) return
+  pollerTimeout = setTimeout(() => pollWeather(false, gen), ms)
+  pollerTimeout.unref?.()
 }
 
 export function startWeatherPoller() {
+  stopWeatherPoller()
+  pollerRunning = true
+  const gen = ++pollerGen
   console.log('[weather] Starting weather poller')
-  pollWeather()
+  pollWeather(false, gen)
 }
 
 export function stopWeatherPoller() {
+  pollerRunning = false
+  pollerGen += 1
   if (pollerTimeout) {
     clearTimeout(pollerTimeout)
     pollerTimeout = null

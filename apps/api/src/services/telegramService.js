@@ -10,12 +10,13 @@ import { logEvent } from './loggerService.js'
 
 const MAX_PENDING_CHATS = 20
 const PAIRING_TTL_MS = 10 * 60 * 1000
+const MAX_PAIRING_ATTEMPTS = 5
 const MAX_PENDING_DISAMBIGUATIONS = 50
 const DISAMBIGUATION_TTL_MS = 5 * 60 * 1000
 
 const pendingChats = new Map()
 const pendingDisambiguations = new Map()
-let activePairingCode = null // { code, expiresAt }
+let activePairingCode = null // { code, expiresAt, attempts }
 let pollTimer = null
 let pollAbort = null
 let lastUpdateOffset = 0
@@ -73,7 +74,7 @@ function saveAllowedChatIds(ids) {
 export function generatePairingCode() {
   const code = String(crypto.randomInt(100000, 999999))
   const expiresAt = Date.now() + PAIRING_TTL_MS
-  activePairingCode = { code, expiresAt }
+  activePairingCode = { code, expiresAt, attempts: 0 }
   return {
     code,
     expires_at: new Date(expiresAt).toISOString(),
@@ -215,11 +216,17 @@ async function callTelegramApi(token, method, payload = undefined, { fetchImpl =
   }
   const url = `https://api.telegram.org/bot${cleanToken}/${method}`
   try {
+    const timeoutMs = payload?.timeout ? (payload.timeout + 10) * 1000 : 10000
+    const combinedSignal = signal
+      ? (typeof AbortSignal.any === 'function'
+          ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+          : signal)
+      : AbortSignal.timeout(timeoutMs)
     const res = await fetchImpl(url, {
       method: payload ? 'POST' : 'GET',
       headers: payload ? { 'Content-Type': 'application/json' } : undefined,
       body: payload ? JSON.stringify(payload) : undefined,
-      signal: signal || AbortSignal.timeout(payload?.timeout ? (payload.timeout + 10) * 1000 : 10000),
+      signal: combinedSignal,
     })
     const data = await res.json().catch(() => ({ ok: false, description: `HTTP ${res.status}` }))
     if (!res.ok || !data?.ok) {
@@ -331,11 +338,23 @@ export async function handleTelegramUpdate(update, { fetchImpl = globalThis.fetc
   const pairMatch = /^\/pair(?:@[a-z0-9_]+)?\s+(\d{6})$/i.exec(text)
   if (pairMatch) {
     const providedCode = pairMatch[1]
-    if (activePairingCode && Date.now() <= activePairingCode.expiresAt && providedCode === activePairingCode.code) {
-      approveChatId(chatIdStr)
-      activePairingCode = null
-      const { replyText } = await sendTelegramOnboarding(chatIdStr, { fetchImpl, token })
-      return { handled: true, authorized: true, paired: true, onboarding: true, replyText }
+    if (activePairingCode && Date.now() <= activePairingCode.expiresAt) {
+      const a = Buffer.from(providedCode, 'utf8')
+      const b = Buffer.from(String(activePairingCode.code), 'utf8')
+      const matches = a.length === b.length && crypto.timingSafeEqual(a, b)
+      if (matches) {
+        approveChatId(chatIdStr)
+        activePairingCode = null
+        const { replyText } = await sendTelegramOnboarding(chatIdStr, { fetchImpl, token })
+        return { handled: true, authorized: true, paired: true, onboarding: true, replyText }
+      }
+      activePairingCode.attempts = (activePairingCode.attempts || 0) + 1
+      if (activePairingCode.attempts >= MAX_PAIRING_ATTEMPTS) {
+        activePairingCode = null
+        const lockedReply = 'Too many invalid pairing attempts. The pairing code has been invalidated. Generate a new code in WLEDashboard Settings > Telegram Mobile Chat.'
+        if (token) await sendTelegramMessage(chatIdStr, lockedReply, { fetchImpl, token })
+        return { handled: true, authorized: false, paired: false, locked: true, replyText: lockedReply }
+      }
     }
     const invalidReply = 'Invalid or expired pairing code. Generate a new 6-digit code in WLEDashboard Settings > Telegram Mobile Chat.'
     if (token) await sendTelegramMessage(chatIdStr, invalidReply, { fetchImpl, token })
@@ -536,13 +555,18 @@ async function pollLoopTick() {
     errorBackoffMs = 3000
     lastError = null
     if (Array.isArray(updates)) {
+      let offsetChanged = false
       for (const upd of updates) {
         if (typeof upd.update_id === 'number' && upd.update_id > lastUpdateOffset) {
           lastUpdateOffset = upd.update_id
+          offsetChanged = true
         }
         await handleTelegramUpdate(upd).catch((err) => {
           logEvent('warn', 'telegram', `Failed to process update: ${redactBotToken(err.message, token)}`)
         })
+      }
+      if (offsetChanged) {
+        try { setSetting('telegram_last_update_offset', String(lastUpdateOffset)) } catch {}
       }
     }
     if (botRunning) {
@@ -565,6 +589,10 @@ export function startTelegramBot() {
   const token = getSetting('telegram_bot_token', '').trim()
   if (!enabled || !token) {
     return false
+  }
+  const savedOffset = parseInt(getSetting('telegram_last_update_offset', '0'), 10)
+  if (Number.isFinite(savedOffset) && savedOffset > lastUpdateOffset) {
+    lastUpdateOffset = savedOffset
   }
   botRunning = true
   lastError = null
@@ -608,6 +636,7 @@ export function resetTelegramStateForTests() {
   pendingDisambiguations.clear()
   activePairingCode = null
   lastUpdateOffset = 0
+  try { setSetting('telegram_last_update_offset', '0') } catch {}
   botUsername = null
   lastError = null
 }

@@ -1,3 +1,4 @@
+import dns from 'node:dns'
 import { getDb } from '../db/database.js'
 
 const BLOCKED_METADATA_HOSTS = new Set([
@@ -65,27 +66,40 @@ function isNumericEncodedMetadataIp(host) {
   return false
 }
 
+function decodeMappedIpv4(host) {
+  if (!host.startsWith('::ffff:')) return null
+  const mapped = host.slice(7)
+  const dotted = isIpv4Literal(mapped)
+  if (dotted) return dotted
+  const hexParts = mapped.split(':')
+  if (hexParts.length === 2 && /^[0-9a-f]{1,4}$/i.test(hexParts[0]) && /^[0-9a-f]{1,4}$/i.test(hexParts[1])) {
+    const hi = parseInt(hexParts[0], 16)
+    const lo = parseInt(hexParts[1], 16)
+    return [(hi >> 8) & 255, hi & 255, (lo >> 8) & 255, lo & 255]
+  }
+  return null
+}
+
+function isIpLiteral(host) {
+  const h = normalizeHost(host)
+  return Boolean(isIpv4Literal(h) || h.includes(':'))
+}
+
 export function isBlockedMetadataOrUnspecified(hostname) {
   const host = normalizeHost(hostname)
   if (!host) return true
   if (BLOCKED_METADATA_HOSTS.has(host)) return true
   if (isNumericEncodedMetadataIp(host)) return true
 
-  const ipv4 = isIpv4Literal(host)
+  const ipv4 = isIpv4Literal(host) || decodeMappedIpv4(host)
   if (ipv4) {
     const [a, b] = ipv4
     if (a === 0) return true
     if (a === 169 && b === 254) return true
   }
 
-  // Link-local IPv6 fe80::/10 (fe80..febf) or IPv4-mapped metadata/unspecified
+  // Link-local IPv6 fe80::/10 (fe80..febf)
   if (/^fe[89ab][0-9a-f]:/i.test(host)) return true
-  if (host.startsWith('::ffff:')) {
-    const mapped = host.slice(7)
-    if (mapped.startsWith('169.254.') || mapped === '0.0.0.0' || /^a9fe:/i.test(mapped)) {
-      return true
-    }
-  }
   return false
 }
 
@@ -96,7 +110,7 @@ export function isPrivateOrLocalHost(hostname) {
     return true
   }
 
-  const ipv4 = isIpv4Literal(host)
+  const ipv4 = isIpv4Literal(host) || decodeMappedIpv4(host)
   if (ipv4) {
     const [a, b] = ipv4
     if (a === 127 || a === 10 || a === 0) return true
@@ -108,9 +122,6 @@ export function isPrivateOrLocalHost(hostname) {
 
   if (host === '::1' || host === '::' || /^(fc|fd)[0-9a-f]{2}:/i.test(host) || /^fe[89ab][0-9a-f]:/i.test(host)) {
     return true
-  }
-  if (host.startsWith('::ffff:')) {
-    return isPrivateOrLocalHost(host.slice(7))
   }
   return false
 }
@@ -274,6 +285,7 @@ export async function safeFetch(rawUrl, options = {}) {
     extraAllowedOrigins = [],
     maxRedirects = 3,
     fetchImpl = globalThis.fetch,
+    dnsLookup = null,
   } = options
 
   if (typeof fetchImpl !== 'function') {
@@ -289,6 +301,28 @@ export async function safeFetch(rawUrl, options = {}) {
       const err = new Error(check.reason)
       err.code = 'URL_POLICY_BLOCKED'
       throw err
+    }
+
+    const parsedHop = new URL(check.url)
+    const shouldCheckDns = !isIpLiteral(parsedHop.hostname) && (
+      typeof dnsLookup === 'function' ||
+      (fetchImpl === globalThis.fetch && !allowPrivateHttps && !check.usedWhitelist)
+    )
+    if (shouldCheckDns) {
+      const lookupFn = typeof dnsLookup === 'function'
+        ? dnsLookup
+        : (host) => dns.promises.lookup(host, { all: true })
+      const records = await lookupFn(parsedHop.hostname)
+      const list = Array.isArray(records) ? records : [records]
+      for (const rec of list) {
+        const addr = typeof rec === 'string' ? rec : rec?.address
+        if (!addr) continue
+        if (isBlockedMetadataOrUnspecified(addr) || (!allowPrivateHttps && !check.usedWhitelist && isPrivateOrLocalHost(addr))) {
+          const err = new Error(`Hostname "${parsedHop.hostname}" resolved to blocked address "${addr}".`)
+          err.code = 'URL_POLICY_BLOCKED'
+          throw err
+        }
+      }
     }
 
     const res = await fetchImpl(check.url, {
@@ -344,10 +378,34 @@ export async function safeFetch(rawUrl, options = {}) {
       throw new Error(`Expected image content-type, got "${contentType}"`)
     }
 
-    const arrayBuf = await res.arrayBuffer()
-    const buffer = Buffer.from(arrayBuf)
-    if (buffer.length > maxBytes) {
-      throw new Error(`Response body exceeds maximum allowed size (${maxBytes} bytes)`)
+    let buffer
+    if (res.body && typeof res.body.getReader === 'function') {
+      const reader = res.body.getReader()
+      const chunks = []
+      let total = 0
+      try {
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          if (value) {
+            total += value.byteLength
+            if (total > maxBytes) {
+              await reader.cancel().catch(() => {})
+              throw new Error(`Response body exceeds maximum allowed size (${maxBytes} bytes)`)
+            }
+            chunks.push(Buffer.from(value))
+          }
+        }
+      } finally {
+        try { reader.releaseLock?.() } catch {}
+      }
+      buffer = Buffer.concat(chunks, total)
+    } else {
+      const arrayBuf = await res.arrayBuffer()
+      buffer = Buffer.from(arrayBuf)
+      if (buffer.length > maxBytes) {
+        throw new Error(`Response body exceeds maximum allowed size (${maxBytes} bytes)`)
+      }
     }
 
     if (requireImage && res.ok && !contentType && !hasImageSignature(buffer)) {

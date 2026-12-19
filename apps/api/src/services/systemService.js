@@ -7,6 +7,10 @@ import { getPollerStats, clearStateCache, restartAllPolling, listDevices } from 
 import { stopAllStrips } from './stripPlayer.js'
 import { stopTimeline } from './timelinePlayer.js'
 import { logEvent } from './loggerService.js'
+import { isDemoMode } from './demoData.js'
+import { stopMqttService } from './mqttService.js'
+import { stopTelegramBot } from './telegramService.js'
+import { disconnectAllWledWebSockets } from './wledWsService.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -183,12 +187,22 @@ export async function runSystemDiagnostics() {
   // 4. Device Connectivity Probes (parallelized)
   const devices = listDevices()
   const probePromises = devices.map(async (dev) => {
+    if (isDemoMode() || dev.id?.startsWith('demo-')) {
+      return {
+        id: dev.id,
+        name: dev.name,
+        ip: dev.ip_address,
+        ok: dev.is_online === 1,
+        status: dev.is_online === 1 ? 200 : 503,
+        latency_ms: dev.is_online === 1 ? 12 : null,
+        demo: true,
+      }
+    }
     const devStart = Date.now()
+    const controller = new AbortController()
+    const timeoutId = setTimeout(() => controller.abort(), 1000)
     try {
-      const controller = new AbortController()
-      const timeoutId = setTimeout(() => controller.abort(), 1000)
       const res = await fetch(`http://${dev.ip_address}/json/info`, { signal: controller.signal })
-      clearTimeout(timeoutId)
       return {
         id: dev.id,
         name: dev.name,
@@ -205,6 +219,8 @@ export async function runSystemDiagnostics() {
         ok: false,
         error: err.name === 'AbortError' ? 'Timeout (1s)' : err.message,
       }
+    } finally {
+      clearTimeout(timeoutId)
     }
   })
   results.checks.devices_connectivity = await Promise.all(probePromises)
@@ -252,9 +268,12 @@ export function executeFactoryReset(confirmation) {
     throw new Error('Confirmation string mismatch. Expected "RESET".')
   }
 
-  // Stop any live streams or timelines before wiping database state
+  // Stop any live streams, services, or timelines before wiping database state
   stopTimeline()
   stopAllStrips({ restore: false }).catch(() => {})
+  stopMqttService()
+  stopTelegramBot()
+  disconnectAllWledWebSockets()
 
   const db = getDb()
   db.transaction(() => {
@@ -291,7 +310,7 @@ export function executeFactoryReset(confirmation) {
       ['theme', 'dark'],
       ['mqtt_enabled', '0'],
       ['mqtt_broker_url', 'mqtt://localhost:1883'],
-      ['advanced_mode', 'true'],
+      ['advanced_mode', 'false'],
     ]
     const insertSetting = db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)')
     for (const [k, v] of baseline) {

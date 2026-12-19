@@ -6,6 +6,7 @@ import { useStudioStore } from '../../stores/studioStore.js'
 import { sortedByName } from '../../lib/sort.js'
 import { hexToRgb, rgbToHex } from '../../lib/colors.js'
 import { buildSolidColorPayload, buildEffectPayload } from '../../lib/commands.js'
+import { useUIStore } from '../../stores/uiStore.js'
 import { STRIP_PATTERNS } from '../../lib/stripPatterns.js'
 import styles from './RoutineEditorModal.module.css'
 
@@ -116,7 +117,8 @@ export function RoutineEditorModal({ routine = null, onClose, onSave }) {
         enabled,
       })
       onClose()
-    } catch {
+    } catch (err) {
+      useUIStore.getState().addToast({ message: err?.message || 'Failed to save routine', type: 'error' })
       setSaving(false)
     }
   }

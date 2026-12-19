@@ -4,6 +4,20 @@ import { getDb } from '../db/database.js'
 const BACKUP_SCHEMA_VERSION = '0.32.0'
 
 /**
+ * Sensitive settings excluded from exports by default unless explicitly requested.
+ */
+export const SENSITIVE_SETTING_KEYS = new Set([
+  'api_token',
+  'telegram_bot_token',
+  'spotify_client_secret',
+  'spotify_refresh_token',
+  'media_ha_token',
+  'media_lastfm_api_key',
+  'openweathermap_api_key',
+  'media_webhook_token',
+])
+
+/**
  * Selective restore categories. Each category maps to the SQLite tables it owns.
  * Together they cover all 19 backup tables exactly once.
  */
@@ -142,7 +156,7 @@ export function validateBackupReferences(data, db, clearedTables) {
  * Export full system configuration as JSON object.
  * Covers all user-editable SQLite tables introduced up to the current schema version.
  */
-export function exportConfig() {
+export function exportConfig({ includeSecrets = false } = {}) {
   const db = getDb()
 
   const devices         = db.prepare('SELECT * FROM devices').all()
@@ -150,7 +164,10 @@ export function exportConfig() {
   const group_members   = db.prepare('SELECT * FROM group_members').all()
   const group_children  = db.prepare('SELECT * FROM group_children').all()
   const virtual_strips  = db.prepare('SELECT * FROM virtual_strips').all()
-  const settings        = db.prepare('SELECT * FROM settings').all()
+  const rawSettings     = db.prepare('SELECT * FROM settings').all()
+  const settings        = includeSecrets
+    ? rawSettings
+    : rawSettings.filter((s) => !SENSITIVE_SETTING_KEYS.has(s.key))
   const presets         = db.prepare('SELECT * FROM presets').all()
   const schedules       = db.prepare('SELECT * FROM schedules').all()
   const routines        = db.prepare('SELECT * FROM routines').all()
@@ -168,6 +185,7 @@ export function exportConfig() {
   return {
     schema_version: BACKUP_SCHEMA_VERSION,
     exported_at: new Date().toISOString(),
+    secrets_redacted: !includeSecrets,
     row_counts: {
       devices: devices.length,
       groups: groups.length,
@@ -300,7 +318,7 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
 
     // ── Devices ───────────────────────────────────────────────────────────────
     const devStmt = db.prepare(`
-      INSERT OR REPLACE INTO devices
+      INSERT INTO devices
         (id, name, ip_address, mac_address, firmware_ver, led_count, led_density,
          is_online, sort_order, spotify_sync_enabled, weather_sync_enabled,
          last_seen_at, created_at, updated_at)
@@ -309,6 +327,19 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
          @is_online, @sort_order, @spotify_sync_enabled, @weather_sync_enabled,
          @last_seen_at,
          COALESCE(@created_at, datetime('now')), COALESCE(@updated_at, datetime('now')))
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        ip_address = excluded.ip_address,
+        mac_address = excluded.mac_address,
+        firmware_ver = excluded.firmware_ver,
+        led_count = excluded.led_count,
+        led_density = excluded.led_density,
+        is_online = excluded.is_online,
+        sort_order = excluded.sort_order,
+        spotify_sync_enabled = excluded.spotify_sync_enabled,
+        weather_sync_enabled = excluded.weather_sync_enabled,
+        last_seen_at = excluded.last_seen_at,
+        updated_at = excluded.updated_at
     `)
     for (const d of devices) {
       if (!d || !d.id || !d.name || !d.ip_address) continue
@@ -332,12 +363,19 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
 
     // ── Groups ────────────────────────────────────────────────────────────────
     const groupStmt = db.prepare(`
-      INSERT OR REPLACE INTO groups
+      INSERT INTO groups
         (id, name, type, color, sort_order, spotify_sync_enabled, weather_sync_enabled, created_at)
       VALUES
         (@id, @name, @type, @color, @sort_order,
          @spotify_sync_enabled, @weather_sync_enabled,
          COALESCE(@created_at, datetime('now')))
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        type = excluded.type,
+        color = excluded.color,
+        sort_order = excluded.sort_order,
+        spotify_sync_enabled = excluded.spotify_sync_enabled,
+        weather_sync_enabled = excluded.weather_sync_enabled
     `)
     for (const g of groups) {
       if (!g || !g.id || !g.name) continue
@@ -373,12 +411,20 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
 
     // ── Virtual Strips ────────────────────────────────────────────────────────
     const stripStmt = db.prepare(`
-      INSERT OR REPLACE INTO virtual_strips
+      INSERT INTO virtual_strips
         (id, name, members_json, total_leds, fallback_json, last_play_json,
          auto_resume, created_at, updated_at)
       VALUES
         (@id, @name, @members_json, @total_leds, @fallback_json, @last_play_json,
          @auto_resume, COALESCE(@created_at, datetime('now')), COALESCE(@updated_at, datetime('now')))
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        members_json = excluded.members_json,
+        total_leds = excluded.total_leds,
+        fallback_json = excluded.fallback_json,
+        last_play_json = excluded.last_play_json,
+        auto_resume = excluded.auto_resume,
+        updated_at = excluded.updated_at
     `)
     for (const vs of virtual_strips) {
       if (!vs || !vs.id || !vs.name) continue
@@ -399,8 +445,12 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
 
     // ── Presets ───────────────────────────────────────────────────────────────
     const presetStmt = db.prepare(`
-      INSERT OR REPLACE INTO presets (id, name, group_id, state_json, created_at)
+      INSERT INTO presets (id, name, group_id, state_json, created_at)
       VALUES (@id, @name, @group_id, @state_json, COALESCE(@created_at, datetime('now')))
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        group_id = excluded.group_id,
+        state_json = excluded.state_json
     `)
     for (const p of presets) {
       if (!p || !p.id || !p.name) continue
@@ -415,7 +465,8 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
 
     // ── Settings (always merge key-by-key) ───────────────────────────────────
     const settingStmt = db.prepare(`
-      INSERT OR REPLACE INTO settings (key, value) VALUES (@key, @value)
+      INSERT INTO settings (key, value) VALUES (@key, @value)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value
     `)
     for (const s of settings) {
       if (!s || !s.key) continue
@@ -424,7 +475,7 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
 
     // ── Schedules ─────────────────────────────────────────────────────────────
     const schedStmt = db.prepare(`
-      INSERT OR REPLACE INTO schedules
+      INSERT INTO schedules
         (id, name, is_enabled, trigger_type, trigger_config, trigger_value,
          action_type, action_config, target_type, target_id, payload_json,
          enabled, last_run_at, days_of_week, offset_minutes, created_at)
@@ -433,6 +484,21 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
          @trigger_value, @action_type, @action_config, @target_type, @target_id,
          @payload_json, @enabled, @last_run_at, @days_of_week, @offset_minutes,
          COALESCE(@created_at, datetime('now')))
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        is_enabled = excluded.is_enabled,
+        trigger_type = excluded.trigger_type,
+        trigger_config = excluded.trigger_config,
+        trigger_value = excluded.trigger_value,
+        action_type = excluded.action_type,
+        action_config = excluded.action_config,
+        target_type = excluded.target_type,
+        target_id = excluded.target_id,
+        payload_json = excluded.payload_json,
+        enabled = excluded.enabled,
+        last_run_at = excluded.last_run_at,
+        days_of_week = excluded.days_of_week,
+        offset_minutes = excluded.offset_minutes
     `)
     for (const s of schedules) {
       if (!s || !s.id || !s.name) continue
@@ -460,12 +526,18 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
 
     // ── Routines ──────────────────────────────────────────────────────────────
     const routineStmt = db.prepare(`
-      INSERT OR REPLACE INTO routines
+      INSERT INTO routines
         (id, name, is_enabled, description, steps_json, enabled, created_at)
       VALUES
         (@id, @name, @is_enabled, @description,
          @steps_json, @enabled,
          COALESCE(@created_at, datetime('now')))
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        is_enabled = excluded.is_enabled,
+        description = excluded.description,
+        steps_json = excluded.steps_json,
+        enabled = excluded.enabled
     `)
     for (const r of routines) {
       if (!r || !r.id || !r.name) continue
@@ -481,11 +553,19 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
     }
 
     const stepStmt = db.prepare(`
-      INSERT OR REPLACE INTO routine_steps
+      INSERT INTO routine_steps
         (id, routine_id, step_order, action_type, action_config, delay_ms, target_type, target_id)
       VALUES
         (@id, @routine_id, @step_order, @action_type, @action_config,
          @delay_ms, @target_type, @target_id)
+      ON CONFLICT(id) DO UPDATE SET
+        routine_id = excluded.routine_id,
+        step_order = excluded.step_order,
+        action_type = excluded.action_type,
+        action_config = excluded.action_config,
+        delay_ms = excluded.delay_ms,
+        target_type = excluded.target_type,
+        target_id = excluded.target_id
     `)
     for (const s of routine_steps) {
       if (!s || !s.id || !s.routine_id) continue
@@ -503,8 +583,11 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
 
     // ── Spatial Hierarchy ─────────────────────────────────────────────────────
     const dwellingStmt = db.prepare(`
-      INSERT OR REPLACE INTO dwellings (id, name, sort_order)
+      INSERT INTO dwellings (id, name, sort_order)
       VALUES (@id, @name, @sort_order)
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        sort_order = excluded.sort_order
     `)
     for (const d of dwellings) {
       if (!d || !d.id || !d.name) continue
@@ -516,8 +599,13 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
     }
 
     const floorStmt = db.prepare(`
-      INSERT OR REPLACE INTO floors (id, dwelling_id, name, elevation, sort_order)
+      INSERT INTO floors (id, dwelling_id, name, elevation, sort_order)
       VALUES (@id, @dwelling_id, @name, @elevation, @sort_order)
+      ON CONFLICT(id) DO UPDATE SET
+        dwelling_id = excluded.dwelling_id,
+        name = excluded.name,
+        elevation = excluded.elevation,
+        sort_order = excluded.sort_order
     `)
     for (const f of floors) {
       if (!f || !f.id || !f.dwelling_id || !f.name) continue
@@ -531,12 +619,21 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
     }
 
     const roomStmt = db.prepare(`
-      INSERT OR REPLACE INTO rooms
+      INSERT INTO rooms
         (id, floor_id, name, width, depth, position_x, position_y, rotation_y, sort_order)
       VALUES
         (@id, @floor_id, @name, @width, @depth,
          @position_x, @position_y,
          @rotation_y, @sort_order)
+      ON CONFLICT(id) DO UPDATE SET
+        floor_id = excluded.floor_id,
+        name = excluded.name,
+        width = excluded.width,
+        depth = excluded.depth,
+        position_x = excluded.position_x,
+        position_y = excluded.position_y,
+        rotation_y = excluded.rotation_y,
+        sort_order = excluded.sort_order
     `)
     for (const r of rooms) {
       if (!r || !r.id || !r.floor_id || !r.name) continue
@@ -554,13 +651,24 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
     }
 
     const anchorStmt = db.prepare(`
-      INSERT OR REPLACE INTO anchors
+      INSERT INTO anchors
         (id, room_id, device_id, name, type, offset_x, offset_y, offset_z,
          rotation_y, length, led_density)
       VALUES
         (@id, @room_id, @device_id, @name, @type,
          @offset_x, @offset_y, @offset_z,
          @rotation_y, @length, @led_density)
+      ON CONFLICT(id) DO UPDATE SET
+        room_id = excluded.room_id,
+        device_id = excluded.device_id,
+        name = excluded.name,
+        type = excluded.type,
+        offset_x = excluded.offset_x,
+        offset_y = excluded.offset_y,
+        offset_z = excluded.offset_z,
+        rotation_y = excluded.rotation_y,
+        length = excluded.length,
+        led_density = excluded.led_density
     `)
     for (const a of anchors) {
       if (!a || !a.id || !a.room_id || !a.name) continue
@@ -581,8 +689,12 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
 
     // ── Studio ────────────────────────────────────────────────────────────────
     const animStmt = db.prepare(`
-      INSERT OR REPLACE INTO animations (id, name, timeline_json, duration_ms, created_at)
+      INSERT INTO animations (id, name, timeline_json, duration_ms, created_at)
       VALUES (@id, @name, @timeline_json, @duration_ms, COALESCE(@created_at, datetime('now')))
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        timeline_json = excluded.timeline_json,
+        duration_ms = excluded.duration_ms
     `)
     for (const a of animations) {
       if (!a || !a.id || !a.name) continue
@@ -596,8 +708,11 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
     }
 
     const palStmt = db.prepare(`
-      INSERT OR REPLACE INTO palettes (id, name, colors_json, created_at)
+      INSERT INTO palettes (id, name, colors_json, created_at)
       VALUES (@id, @name, @colors_json, COALESCE(@created_at, datetime('now')))
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        colors_json = excluded.colors_json
     `)
     for (const p of palettes) {
       if (!p || !p.id || !p.name) continue
@@ -611,9 +726,15 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
 
     // ── Matrix ────────────────────────────────────────────────────────────────
     const matStmt = db.prepare(`
-      INSERT OR REPLACE INTO matrices (id, device_id, name, width, height, serpentine, created_at)
+      INSERT INTO matrices (id, device_id, name, width, height, serpentine, created_at)
       VALUES (@id, @device_id, @name, @width, @height, @serpentine,
               COALESCE(@created_at, datetime('now')))
+      ON CONFLICT(id) DO UPDATE SET
+        device_id = excluded.device_id,
+        name = excluded.name,
+        width = excluded.width,
+        height = excluded.height,
+        serpentine = excluded.serpentine
     `)
     for (const m of matrices) {
       if (!m || !m.id || !m.name) continue
@@ -629,8 +750,15 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
     }
 
     const drawStmt = db.prepare(`
-      INSERT OR REPLACE INTO matrix_drawings (id, name, width, height, pixels_json, kind, params_json, created_at)
+      INSERT INTO matrix_drawings (id, name, width, height, pixels_json, kind, params_json, created_at)
       VALUES (@id, @name, @width, @height, @pixels_json, @kind, @params_json, COALESCE(@created_at, datetime('now')))
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        width = excluded.width,
+        height = excluded.height,
+        pixels_json = excluded.pixels_json,
+        kind = excluded.kind,
+        params_json = excluded.params_json
     `)
     for (const d of matrix_drawings) {
       if (!d || !d.id || !d.name) continue
@@ -650,12 +778,21 @@ export function importConfig(configObj, mode = 'merge', options = {}) {
 
     // ── Studio Objects ──────────────────────────────────────────────────────
     const objStmt = db.prepare(`
-      INSERT OR REPLACE INTO studio_objects
+      INSERT INTO studio_objects
         (id, name, shape, dims_json, strategy, options_json, chip, device_id,
          created_at, updated_at)
       VALUES
         (@id, @name, @shape, @dims_json, @strategy, @options_json, @chip, @device_id,
          COALESCE(@created_at, datetime('now')), COALESCE(@updated_at, datetime('now')))
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        shape = excluded.shape,
+        dims_json = excluded.dims_json,
+        strategy = excluded.strategy,
+        options_json = excluded.options_json,
+        chip = excluded.chip,
+        device_id = excluded.device_id,
+        updated_at = excluded.updated_at
     `)
     for (const o of studio_objects) {
       if (!o || !o.id || !o.name || !o.shape || !o.strategy) continue

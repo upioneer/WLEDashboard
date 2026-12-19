@@ -1031,7 +1031,11 @@ export async function executeAgentCommand(rawInput, options = {}) {
     // Check whether an additional non-exact segment existed (e.g. "turn off TV Left and BogusDevice")
     let phaseBTargets = []
     if (leftoverUnknown.length > 0) {
-      const leftoverSegs = splitTargetQuerySegments(remainingText)
+      const cleanedRemainder = stripActionTokensForTargetQuery(remainingText, {
+        forcedPower,
+        parsedAction: actionSpec,
+      })
+      const leftoverSegs = splitTargetQuerySegments(cleanedRemainder)
       const unmatchedSegs = []
       for (const seg of leftoverSegs) {
         const segTokens = tokenizeNorm(seg).filter((t) => !COMMAND_NOISE_WORDS.has(t))

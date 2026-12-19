@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect } from 'react'
+import { useMemo, useState, useEffect, useRef } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import { useStudioStore } from '../../stores/studioStore.js'
@@ -522,7 +522,13 @@ export function ObjectDesigner() {
 }
 
 function ObjectViewport({ points, dims, shape, color, showWireframe = true }) {
+  const geoRef = useRef(null)
   const positions = useMemo(() => new Float32Array(points.flat()), [points])
+  useEffect(() => {
+    if (geoRef.current) {
+      geoRef.current.computeBoundingSphere()
+    }
+  }, [positions])
   const size = Math.max(dims.height ?? dims.radius ?? 1, dims.width ?? 0, dims.radius ?? 0, 0.5)
   const dist = size * 2.2
   const yCenter = shape === 'cone' || shape === 'cylinder' ? (dims.height ?? 1) / 2 : 0
@@ -531,7 +537,7 @@ function ObjectViewport({ points, dims, shape, color, showWireframe = true }) {
       <ambientLight intensity={0.7} />
       <directionalLight position={[3, 5, 2]} intensity={0.9} />
       <points>
-        <bufferGeometry>
+        <bufferGeometry key={positions.length} ref={geoRef}>
           <bufferAttribute attach="attributes-position" args={[positions, 3]} />
         </bufferGeometry>
         <pointsMaterial size={0.032} color={color || '#38bdf8'} sizeAttenuation />

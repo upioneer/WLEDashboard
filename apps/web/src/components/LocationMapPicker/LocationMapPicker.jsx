@@ -1,5 +1,5 @@
-import { useEffect, useState, useCallback } from 'react'
-import { MapContainer, TileLayer, Marker, Circle, useMapEvents } from 'react-leaflet'
+import { useEffect, useCallback } from 'react'
+import { MapContainer, TileLayer, Marker, Circle, useMap, useMapEvents } from 'react-leaflet'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import styles from './LocationMapPicker.module.css'
@@ -21,8 +21,18 @@ function MapEvents({ onLocationSelect }) {
   return null
 }
 
+function RecenterMap({ lat, lng }) {
+  const map = useMap()
+  useEffect(() => {
+    map.setView([lat, lng])
+  }, [map, lat, lng])
+  return null
+}
+
 export function LocationMapPicker({ lat = 37.7749, lng = -122.4194, onChange }) {
-  const position = [Number(lat) || 37.7749, Number(lng) || -122.4194]
+  const numLat = Number(lat) || 37.7749
+  const numLng = Number(lng) || -122.4194
+  const position = [numLat, numLng]
 
   const handleSelect = useCallback((newLat, newLng) => {
     onChange?.(newLat.toFixed(4), newLng.toFixed(4))
@@ -36,6 +46,7 @@ export function LocationMapPicker({ lat = 37.7749, lng = -122.4194, onChange }) 
         scrollWheelZoom={false}
         className={styles.leafletContainer}
       >
+        <RecenterMap lat={numLat} lng={numLng} />
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"

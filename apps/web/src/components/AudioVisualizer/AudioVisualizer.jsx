@@ -22,6 +22,8 @@ export function AudioVisualizer() {
   const audioCtxRef = useRef(null)
   const analyserRef = useRef(null)
   const streamRef = useRef(null)
+  const mountedRef = useRef(true)
+  const ddpInFlightRef = useRef(false)
 
   const toggleAudio = async () => {
     if (isListening) {
@@ -34,6 +36,10 @@ export function AudioVisualizer() {
   const startAudio = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+      if (!mountedRef.current) {
+        stream.getTracks().forEach(t => t.stop())
+        return
+      }
       streamRef.current = stream
 
       const AudioContext = window.AudioContext || window.webkitAudioContext
@@ -48,6 +54,7 @@ export function AudioVisualizer() {
 
       setIsListening(true)
     } catch (err) {
+      if (!mountedRef.current) return
       console.error('Failed to access microphone:', err)
       addToast({ message: describeMicError(err), type: 'error' })
     }
@@ -67,7 +74,9 @@ export function AudioVisualizer() {
 
   // Always release microphone tracks and AudioContext on unmount
   useEffect(() => {
+    mountedRef.current = true
     return () => {
+      mountedRef.current = false
       if (streamRef.current) {
         streamRef.current.getTracks().forEach(t => t.stop())
         streamRef.current = null
@@ -151,11 +160,14 @@ export function AudioVisualizer() {
         }
       }
 
-      // Stream DDP frame if target selected at max 30 FPS
+      // Stream DDP frame if target selected at max 30 FPS (with in-flight backpressure guard)
       const now = Date.now()
-      if (selectedDevIp && now - lastStreamTs > 33) {
+      if (selectedDevIp && !ddpInFlightRef.current && now - lastStreamTs > 33) {
         lastStreamTs = now
-        audioApi.streamDdp({ target_ip: selectedDevIp, pixels: ddpPixels }).catch(() => {})
+        ddpInFlightRef.current = true
+        audioApi.streamDdp({ target_ip: selectedDevIp, pixels: ddpPixels })
+          .catch(() => {})
+          .finally(() => { ddpInFlightRef.current = false })
       }
 
       animId = requestAnimationFrame(render)

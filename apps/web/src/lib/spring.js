@@ -78,20 +78,23 @@ export function createSpring(initialValue = 0, preset = SPRING_PRESETS.responsiv
   }
 
   function tick(now) {
-    if (lastTime !== null) {
-      const dt = Math.min((now - lastTime) / 1000, 0.05) // cap at 50ms to avoid spiral
-      const result = stepSpring({ position, velocity, target, ...config }, dt)
-      position = result.position
-      velocity = result.velocity
-      notify()
-      if (!result.settled) {
-        rafId = requestAnimationFrame(tick)
-        lastTime = now
-        return
-      }
+    if (lastTime === null) {
+      lastTime = now
+      rafId = requestAnimationFrame(tick)
+      return
     }
-    lastTime = now
-    rafId = requestAnimationFrame(tick)
+    const dt = Math.min((now - lastTime) / 1000, 0.05) // cap at 50ms to avoid spiral
+    const result = stepSpring({ position, velocity, target, ...config }, dt)
+    position = result.position
+    velocity = result.velocity
+    notify()
+    if (!result.settled) {
+      lastTime = now
+      rafId = requestAnimationFrame(tick)
+    } else {
+      rafId = null
+      lastTime = null
+    }
   }
 
   function start() {
@@ -118,9 +121,11 @@ export function createSpring(initialValue = 0, preset = SPRING_PRESETS.responsiv
     },
     setConfig(c) { config = { ...config, ...c } },
     snap(v) {
+      stop()
       position = v
       velocity = 0
       target   = v
+      lastTime = null
       notify()
     },
     onUpdate(fn) {

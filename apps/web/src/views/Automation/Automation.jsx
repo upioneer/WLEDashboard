@@ -238,11 +238,19 @@ export function Automation() {
           resolvers={resolvers}
           onEdit={s => setEditingSchedule(s)}
           onDelete={async (id, name) => {
-            await removeSchedule(id)
-            addToast({ message: `Schedule "${name}" removed`, type: 'success' })
+            try {
+              await removeSchedule(id)
+              addToast({ message: `Schedule "${name}" removed`, type: 'success' })
+            } catch (err) {
+              addToast({ message: err?.message || 'Failed to remove schedule', type: 'error' })
+            }
           }}
           onToggle={async (s, enabled) => {
-            await updateSchedule(s.id, { enabled })
+            try {
+              await updateSchedule(s.id, { enabled })
+            } catch (err) {
+              addToast({ message: err?.message || 'Failed to update schedule', type: 'error' })
+            }
           }}
           onTrigger={handleTriggerSchedule}
           onCreate={() => setIsCreatingSchedule(true)}
@@ -253,11 +261,19 @@ export function Automation() {
           resolvers={resolvers}
           onEdit={r => setEditingRoutine(r)}
           onDelete={async (id, name) => {
-            await removeRoutine(id)
-            addToast({ message: `Routine "${name}" removed`, type: 'success' })
+            try {
+              await removeRoutine(id)
+              addToast({ message: `Routine "${name}" removed`, type: 'success' })
+            } catch (err) {
+              addToast({ message: err?.message || 'Failed to remove routine', type: 'error' })
+            }
           }}
           onToggle={async (r, enabled) => {
-            await updateRoutine(r.id, { enabled })
+            try {
+              await updateRoutine(r.id, { enabled })
+            } catch (err) {
+              addToast({ message: err?.message || 'Failed to update routine', type: 'error' })
+            }
           }}
           onExecute={handleExecuteRoutine}
           onCreate={() => setIsCreatingRoutine(true)}
@@ -424,7 +440,7 @@ function RoutinesTab({ routines, resolvers, onEdit, onDelete, onToggle, onExecut
           <div className={styles.itemHeader}>
             <div className={styles.itemIdentity}>
               <span className={styles.itemName}>{rt.name}</span>
-              <span className={styles.stepBadge}>{rt.steps.length} Steps</span>
+              <span className={styles.stepBadge}>{(rt.steps || []).length} Steps</span>
             </div>
             <div className={styles.itemActions}>
               <button className={styles.triggerBtn} onClick={() => onExecute(rt)}>

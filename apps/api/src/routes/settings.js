@@ -1,6 +1,8 @@
 import crypto from 'crypto'
 import { z } from 'zod'
 import { getDb } from '../db/database.js'
+import { restartAllPolling } from '../services/deviceService.js'
+import { rescanDiscovery, isDiscoveryRunning } from '../services/discoveryService.js'
 
 export async function settingsRoutes(fastify) {
   fastify.get('/settings', async () => {
@@ -37,6 +39,14 @@ export async function settingsRoutes(fastify) {
         stmt.run(key, valToStore)
       }
     })()
+
+    if ('poll_interval_ms' in parsed.data) {
+      restartAllPolling({ onlyIfActive: true })
+    }
+    if ('mdns_scan_interval_ms' in parsed.data && isDiscoveryRunning()) {
+      rescanDiscovery()
+    }
+
     return { ok: true }
   })
 }

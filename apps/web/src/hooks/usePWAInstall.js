@@ -8,6 +8,25 @@ function notifyPromptSubscribers() {
   promptSubscribers.forEach(cb => cb())
 }
 
+let globalInstallModalOpen = false
+const modalSubscribers = new Set()
+
+function setGlobalInstallModalOpen(val) {
+  const next = Boolean(val)
+  if (globalInstallModalOpen === next) return
+  globalInstallModalOpen = next
+  modalSubscribers.forEach(cb => cb())
+}
+
+function subscribeToModal(callback) {
+  modalSubscribers.add(callback)
+  return () => modalSubscribers.delete(callback)
+}
+
+function getModalSnapshot() {
+  return globalInstallModalOpen
+}
+
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeinstallprompt', (e) => {
     // Prevent default mini-infobar or auto prompt
@@ -60,7 +79,11 @@ export function usePWAInstall() {
     return { isMobile: mobile, isStandalone: standalone, platform: plat }
   })
 
-  const [isModalOpen, setIsModalOpen] = useState(false)
+  const isModalOpen = useSyncExternalStore(
+    subscribeToModal,
+    getModalSnapshot,
+    () => false
+  )
 
   useEffect(() => {
     const evaluate = () => {
@@ -88,11 +111,11 @@ export function usePWAInstall() {
   }, [])
 
   const openModal = useCallback(() => {
-    setIsModalOpen(true)
+    setGlobalInstallModalOpen(true)
   }, [])
 
   const closeModal = useCallback(() => {
-    setIsModalOpen(false)
+    setGlobalInstallModalOpen(false)
   }, [])
 
   const promptNativeInstall = useCallback(async () => {

@@ -112,8 +112,8 @@ export const useDeviceStore = create((set, get) => ({
   },
 
   updateDevice: async (id, data) => {
-    // Optimistic update
-    const prev = get().devices
+    // Optimistic update (scoped rollback so concurrent WS updates survive)
+    const prevDevice = get().devices.find(d => d.id === id)
     set(s => ({
       devices: s.devices.map(d => d.id === id ? { ...d, ...data } : d)
     }))
@@ -123,19 +123,30 @@ export const useDeviceStore = create((set, get) => ({
         devices: s.devices.map(d => d.id === id ? { ...d, ...updated } : d)
       }))
     } catch {
-      // Rollback
-      set({ devices: prev })
+      if (prevDevice) {
+        set(s => ({
+          devices: s.devices.map(d => d.id === id ? { ...d, ...prevDevice, liveState: d.liveState } : d)
+        }))
+      }
       throw new Error('Failed to update device')
     }
   },
 
   removeDevice: async (id) => {
-    const prev = get().devices
+    const prevIdx = get().devices.findIndex(d => d.id === id)
+    const prevDevice = prevIdx >= 0 ? get().devices[prevIdx] : null
     set(s => ({ devices: s.devices.filter(d => d.id !== id) }))
     try {
       await devicesApi.delete(id)
     } catch {
-      set({ devices: prev })
+      if (prevDevice) {
+        set(s => {
+          if (s.devices.some(d => d.id === id)) return s
+          const next = [...s.devices]
+          next.splice(Math.min(prevIdx, next.length), 0, prevDevice)
+          return { devices: next }
+        })
+      }
       throw new Error('Failed to remove device')
     }
   },

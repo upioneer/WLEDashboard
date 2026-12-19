@@ -7,6 +7,18 @@ import { wledBriToPct } from '../../lib/colors.js'
 import { Toggle } from '../../components/Toggle/Toggle.jsx'
 import styles from './Dashboard.module.css'
 
+function collectGroupDeviceIds(groups, groupId, visited = new Set(), out = new Set()) {
+  if (visited.has(groupId)) return out
+  visited.add(groupId)
+  const g = groups.find((x) => x.id === groupId)
+  if (!g) return out
+  for (const id of g.device_ids || []) out.add(id)
+  for (const childId of g.child_group_ids || []) {
+    collectGroupDeviceIds(groups, childId, visited, out)
+  }
+  return out
+}
+
 export function BentoUtilityRow({ devices, outdatedCount, onCount }) {
   const animations = useStudioStore((s) => s.animations)
   const timelineStatus = useStudioStore((s) => s.timelineStatus)
@@ -79,12 +91,12 @@ export function BentoUtilityRow({ devices, outdatedCount, onCount }) {
           ) : (
             <>
               {topTimelines.slice(0, 1).map((tl) => {
-                const isRunning = activeRuns.some((r) => r.animationId === tl.id)
+                const isRunning = activeRuns.some((r) => r.animation_id === tl.id || r.animationId === tl.id)
                 return (
                   <div key={tl.id} className={styles.miniRow}>
                     <div className={styles.miniMeta}>
                       <div className={styles.miniName}>{tl.name}</div>
-                      <div className={styles.miniSub}>Studio Timeline • {tl.duration_ms ?? 0}ms</div>
+                      <div className={styles.miniSub}>Studio Timeline &bull; {tl.duration_ms ?? 0}ms</div>
                     </div>
                     <button
                       type="button"
@@ -92,10 +104,19 @@ export function BentoUtilityRow({ devices, outdatedCount, onCount }) {
                       onClick={async () => {
                         try {
                           if (isRunning) {
-                            await stopTimeline()
+                            await stopTimeline({ animation_id: tl.id })
                             addToast({ message: `Stopped "${tl.name}"`, type: 'info' })
                           } else {
-                            await playTimeline(tl.id)
+                            const defaultTarget = devices.find((d) => d.is_online === 1) || devices[0]
+                            if (!defaultTarget) {
+                              addToast({ message: 'Register a device before playing a timeline', type: 'error' })
+                              return
+                            }
+                            await playTimeline(tl.id, {
+                              target_type: 'device',
+                              target_id: defaultTarget.id,
+                              loop: false,
+                            })
                             addToast({ message: `Playing Timeline: ${tl.name}`, type: 'success' })
                           }
                         } catch (err) {
@@ -112,7 +133,7 @@ export function BentoUtilityRow({ devices, outdatedCount, onCount }) {
                 <div key={sch.id} className={styles.miniRow}>
                   <div className={styles.miniMeta}>
                     <div className={styles.miniName}>{sch.name}</div>
-                    <div className={styles.miniSub}>{sch.trigger_type || 'Schedule'} • {sch.time_expr || 'Configured'}</div>
+                    <div className={styles.miniSub}>{sch.trigger_type || 'Schedule'} &bull; {sch.trigger_value || 'Configured'}</div>
                   </div>
                   <button
                     type="button"
@@ -152,7 +173,8 @@ export function BentoUtilityRow({ devices, outdatedCount, onCount }) {
             </div>
           ) : (
             visibleGroups.map((g) => {
-              const members = devices.filter((d) => g.device_ids.includes(d.id))
+              const memberIdSet = collectGroupDeviceIds(groups, g.id)
+              const members = devices.filter((d) => memberIdSet.has(d.id))
               const online = members.filter((d) => d.is_online === 1)
               const anyOn = online.some((d) => d.liveState?.on)
               return (

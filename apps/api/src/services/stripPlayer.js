@@ -26,7 +26,9 @@ const TICK_MS = 33
 const PING_MS = 5000
 
 const players = new Map()
+const startingStrips = new Map() // stripId -> generation token
 const stripSubscribers = new Set()
+let stripStartGen = 0
 
 export function subscribeStrips(fn) {
   stripSubscribers.add(fn)
@@ -127,8 +129,32 @@ export async function playStrip(id, { pattern, params = {} } = {}, { tickMs = TI
     notifyStripUpdate(id)
     return getStripStatus(id)
   }
+
+  const gen = ++stripStartGen
+  startingStrips.set(id, gen)
+
   const snapshots = await captureSnapshots(strip.members)
+  if (startingStrips.get(id) !== gen) {
+    return getStripStatus(id)
+  }
+
   await writeFallback(strip, pattern, params, internalSkip)
+  if (startingStrips.get(id) !== gen) {
+    return getStripStatus(id)
+  }
+
+  // If another concurrent call somehow created a player, hot-swap instead of leaking timers
+  const racedPlayer = players.get(id)
+  if (racedPlayer) {
+    startingStrips.delete(id)
+    racedPlayer.pattern = pattern
+    racedPlayer.params = params
+    saveLastPlay(id, { pattern, params })
+    notifyStripUpdate(id)
+    return getStripStatus(id)
+  }
+
+  startingStrips.delete(id)
   saveLastPlay(id, { pattern, params })
 
   const startedAt = Date.now()
@@ -204,6 +230,7 @@ export async function playStrip(id, { pattern, params = {} } = {}, { tickMs = TI
 }
 
 export async function stopStrip(id, { restore = true } = {}) {
+  startingStrips.delete(id)
   const player = players.get(id)
   if (!player) return { playing: false }
   clearInterval(player.timer)
@@ -225,6 +252,7 @@ export async function stopStrip(id, { restore = true } = {}) {
 }
 
 export async function stopAllStrips({ restore = false } = {}) {
+  startingStrips.clear()
   const ids = [...players.keys()]
   await Promise.all(ids.map((id) => stopStrip(id, { restore })))
 }

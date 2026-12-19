@@ -1,10 +1,18 @@
 import Bonjour from 'bonjour-service'
 import { getDb } from '../db/database.js'
-import { createDevice, listDevices, startPolling } from './deviceService.js'
+import { createDevice, listDevices } from './deviceService.js'
+import { isDemoMode } from './demoData.js'
 
 let bonjourInstance = null
+let activeBrowser = null
+
+export function isDiscoveryRunning() {
+  return bonjourInstance !== null
+}
 
 export function startDiscovery() {
+  stopDiscovery()
+
   const db = getDb()
   const intervalMs = parseInt(
     db.prepare('SELECT value FROM settings WHERE key = ?').get('mdns_scan_interval_ms')?.value ?? '30000',
@@ -14,8 +22,10 @@ export function startDiscovery() {
   bonjourInstance = new Bonjour()
 
   const browser = bonjourInstance.find({ type: 'wled' })
+  activeBrowser = browser
 
   browser.on('up', (service) => {
+    if (isDemoMode()) return
     const ip = service.addresses?.find(a => /^\d+\.\d+\.\d+\.\d+$/.test(a)) ?? service.host
     if (!ip) return
 
@@ -44,9 +54,21 @@ export function startDiscovery() {
   return browser
 }
 
+export function rescanDiscovery() {
+  if (activeBrowser && typeof activeBrowser.update === 'function') {
+    try {
+      activeBrowser.update()
+      return true
+    } catch {}
+  }
+  startDiscovery()
+  return true
+}
+
 export function stopDiscovery() {
+  activeBrowser = null
   if (bonjourInstance) {
-    bonjourInstance.destroy()
+    try { bonjourInstance.destroy() } catch {}
     bonjourInstance = null
   }
 }

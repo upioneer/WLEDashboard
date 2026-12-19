@@ -53,8 +53,9 @@ function renderInline(text, keyPrefix) {
       const label = linkMatch[1]
       const href = linkMatch[2]
 
-      // Filter out links pointing to .bin firmware files or raw downloads
-      if (isBinaryLink(href)) {
+      // Filter out links pointing to .bin firmware files, raw downloads, or unsafe schemes
+      const isSafeUrl = /^https?:\/\//i.test(String(href || '').trim())
+      if (!isSafeUrl || isBinaryLink(href)) {
         tokens.push(<span key={`${keyPrefix}-txt-${index++}`}>{label}</span>)
       } else {
         tokens.push(
@@ -177,7 +178,7 @@ export function ReleaseNotesModal({ releaseInfo, onClose }) {
 
         <div className={styles.content}>
           <div className={styles.noticeBox}>
-            Release notes for upstream WLED. In-place OTA firmware updates from the dashboard will be available in an upcoming release.
+            Release notes for upstream WLED. You can install compatible firmware updates from the Firmware section in Device Manager.
           </div>
           {parsedElements || <p>No release notes provided for this version.</p>}
         </div>

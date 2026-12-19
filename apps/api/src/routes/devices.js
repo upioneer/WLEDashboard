@@ -16,6 +16,8 @@ import {
 } from '../services/deviceService.js'
 import { logEvent } from '../services/loggerService.js'
 import { isDemoMode, simulateDemoFirmwareUpdate } from '../services/demoData.js'
+import { rescanDiscovery } from '../services/discoveryService.js'
+import { WLED_EFFECTS } from '../services/studioService.js'
 
 // ─── Validation Schemas ───────────────────────────────────────────────────────
 
@@ -101,6 +103,13 @@ export async function deviceRoutes(fastify) {
     return reply.code(204).send()
   })
 
+  // POST /api/devices/scan - trigger mDNS discovery refresh
+  fastify.post('/devices/scan', async () => {
+    if (isDemoMode()) return { ok: true, demo: true }
+    rescanDiscovery()
+    return { ok: true }
+  })
+
   // POST /api/devices/reorder - update sort_order for all devices
   fastify.post('/devices/reorder', async (req, reply) => {
     const parsed = ReorderSchema.safeParse(req.body)
@@ -127,6 +136,9 @@ export async function deviceRoutes(fastify) {
   fastify.get('/devices/:id/effects', async (req, reply) => {
     const device = getDevice(req.params.id)
     if (!device) return reply.code(404).send({ error: 'Device not found' })
+    if (isDemoMode() || req.params.id.startsWith('demo-')) {
+      return { effects: WLED_EFFECTS.map((e) => e.name) }
+    }
     const effects = await getDeviceEffects(device)
     if (!effects) return reply.code(502).send({ error: 'Device unreachable' })
     return { effects }
@@ -180,22 +192,19 @@ export async function deviceRoutes(fastify) {
     const data = await req.file()
     if (!data) return reply.code(400).send({ error: 'No file uploaded' })
 
-    if (data.file?.truncated) {
-      return reply.code(413).send({ error: 'Firmware binary exceeds upload size limit' })
-    }
-
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 120000)
 
     try {
       const buffer = await data.toBuffer()
+      if (data.file?.truncated) {
+        return reply.code(413).send({ error: 'Firmware binary exceeds upload size limit' })
+      }
       const blob = new Blob([buffer])
 
       const formData = new FormData()
       // WLED strictly requires the multipart file field name to be 'update'.
-      // We also append 'file' for compatibility with any custom third-party forks.
       formData.append('update', blob, data.filename || 'update.bin')
-      formData.append('file', blob, data.filename || 'update.bin')
 
       const skipValidation = req.query?.skipValidation === '1' || req.query?.skipValidation === 'true'
       const targetUrl = skipValidation

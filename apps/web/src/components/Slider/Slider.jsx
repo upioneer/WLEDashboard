@@ -48,6 +48,11 @@ export function Slider({
     ? { boxShadow: `0 0 ${6 + pct * 0.12}px 2px ${color}66` }
     : {}
 
+  const handlePointerDown = () => {
+    if (disabled) return
+    isDraggingRef.current = true
+  }
+
   const handleChange = (e) => {
     if (disabled) return
     const val = Number(e.target.value)
@@ -56,12 +61,30 @@ export function Slider({
     onChange?.(val)
   }
 
-  const handlePointerUp = (e) => {
-    if (disabled) return
-    const val = Number(e.target.value)
+  const commitValue = (rawVal) => {
+    if (disabled || !isDraggingRef.current) return
+    const val = Number(rawVal)
     isDraggingRef.current = false
     setInternalVal(val)
     onCommit?.(val)
+  }
+
+  const handlePointerUp = (e) => {
+    commitValue(e.target.value)
+  }
+
+  const handlePointerCancel = (e) => {
+    commitValue(e.target.value)
+  }
+
+  const handleBlur = (e) => {
+    commitValue(e.target.value)
+  }
+
+  const handleKeyUp = (e) => {
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.key)) {
+      commitValue(e.target.value)
+    }
   }
 
   return (
@@ -98,7 +121,11 @@ export function Slider({
           value={displayVal}
           disabled={disabled}
           onChange={handleChange}
+          onPointerDown={handlePointerDown}
           onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerCancel}
+          onBlur={handleBlur}
+          onKeyUp={handleKeyUp}
           className={styles.input}
           aria-valuenow={displayVal}
           aria-valuemin={min}

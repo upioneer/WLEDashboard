@@ -16,6 +16,9 @@ import {
 /** @type {Map<string, NodeJS.Timeout>} deviceId -> poll timer */
 const pollTimers = new Map()
 
+/** @type {boolean} Whether background polling has been started */
+let pollingActive = false
+
 /** @type {Map<string, object>} deviceId -> last known WLED state */
 const stateCache = new Map()
 
@@ -109,7 +112,9 @@ export function createDevice({ name, ip_address, mac_address, firmware_ver, led_
   `).run(id, name, ip_address, mac_address ?? null, firmware_ver ?? null, led_count ?? null, maxOrder + 1, syncFlag ? 1 : 0, weather_sync_enabled ? 1 : 0)
 
   const device = getDevice(id)
-  startPolling(device)
+  if (!isDemoMode() && !id.startsWith('demo-')) {
+    startPolling(device)
+  }
   return device
 }
 
@@ -153,6 +158,7 @@ export function deleteDevice(id) {
   preemptActiveStreams(id, new Set()).catch(() => {})
   stateCache.delete(id)
   effectsCache.delete(id)
+  commandChains.delete(id)
   getDb().prepare('DELETE FROM devices WHERE id = ?').run(id)
 }
 
@@ -174,13 +180,16 @@ export async function fetchDeviceState(device) {
       fetch(`http://${device.ip_address}/json/state`, { signal: controller.signal }),
       fetch(`http://${device.ip_address}/json/info`, { signal: controller.signal }),
     ])
-    clearTimeout(timeout)
+    if (!stateRes.ok || !infoRes.ok) {
+      return { ok: false, error: `HTTP ${!stateRes.ok ? stateRes.status : infoRes.status}` }
+    }
     const state = await stateRes.json()
     const info = await infoRes.json()
     return { state, info, ok: true }
   } catch (err) {
-    clearTimeout(timeout)
     return { ok: false, error: err.message }
+  } finally {
+    clearTimeout(timeout)
   }
 }
 
@@ -257,7 +266,6 @@ export async function syncDeviceNames(ids) {
     const timeout = setTimeout(() => controller.abort(), 4000)
     try {
       const res = await fetch(`http://${device.ip_address}/json/info`, { signal: controller.signal })
-      clearTimeout(timeout)
       if (!res.ok) return { id: device.id, name: device.name, ok: false, error: `HTTP ${res.status}` }
       const info = await res.json()
       const name = typeof info?.name === 'string' ? info.name.trim() : ''
@@ -266,9 +274,10 @@ export async function syncDeviceNames(ids) {
       if (changed) updateDevice(device.id, { name })
       return { id: device.id, name, ok: true, changed }
     } catch (err) {
-      clearTimeout(timeout)
       const error = err?.name === 'AbortError' ? 'Request timed out' : err.message
       return { id: device.id, name: device.name, ok: false, error }
+    } finally {
+      clearTimeout(timeout)
     }
   }))
   for (const id of unknown) {
@@ -299,30 +308,25 @@ export async function syncDeviceLedCounts(ids) {
     const timeout = setTimeout(() => controller.abort(), 4000)
     try {
       const res = await fetch(`http://${device.ip_address}/json/info`, { signal: controller.signal })
-      if (!res.ok) {
-        clearTimeout(timeout)
-        return fail(`HTTP ${res.status}`)
-      }
+      if (!res.ok) return fail(`HTTP ${res.status}`)
       const info = await res.json()
       let count = toPositiveInt(info?.leds?.count)
       if (count == null) {
         const stateRes = await fetch(`http://${device.ip_address}/json/state`, { signal: controller.signal })
-        clearTimeout(timeout)
         if (!stateRes.ok) return fail(`HTTP ${stateRes.status}`)
         const state = await stateRes.json()
         const stops = Array.isArray(state?.seg) ? state.seg.map((s) => toPositiveInt(s?.stop)).filter((n) => n != null) : []
         count = stops.length > 0 ? Math.max(...stops) : null
-      } else {
-        clearTimeout(timeout)
       }
       if (count == null) return fail('Device reported no LED count')
       const changed = count !== device.led_count
       if (changed) updateDevice(device.id, { led_count: count })
       return { id: device.id, name: device.name, led_count: count, ok: true, changed }
     } catch (err) {
-      clearTimeout(timeout)
       const error = err?.name === 'AbortError' ? 'Request timed out' : err.message
       return fail(error)
+    } finally {
+      clearTimeout(timeout)
     }
   }))
   for (const id of unknown) {
@@ -396,7 +400,6 @@ export async function getDeviceEffects(device, { refresh = false } = {}) {
   const timeout = setTimeout(() => controller.abort(), 4000)
   try {
     const res = await fetch(`http://${target.ip_address}/json/eff`, { signal: controller.signal })
-    clearTimeout(timeout)
     if (!res.ok) return effectsCache.get(deviceId) ?? null
     const list = await res.json()
     if (!Array.isArray(list) || !list.every((e) => typeof e === 'string')) {
@@ -405,8 +408,9 @@ export async function getDeviceEffects(device, { refresh = false } = {}) {
     effectsCache.set(deviceId, list)
     return list
   } catch {
-    clearTimeout(timeout)
     return effectsCache.get(deviceId) ?? null
+  } finally {
+    clearTimeout(timeout)
   }
 }
 
@@ -471,7 +475,6 @@ async function deliverCommand(device, deviceId, payload) {
       body: JSON.stringify(payload),
       signal: controller.signal,
     })
-    clearTimeout(timeout)
     if (res.ok) {
       const data = await res.json()
       const cached = stateCache.get(deviceId) || { on: true, bri: 255 }
@@ -482,6 +485,8 @@ async function deliverCommand(device, deviceId, payload) {
       return { ok: true, data: updated }
     }
   } catch (err) {
+    // Fall through to honest failure below
+  } finally {
     clearTimeout(timeout)
   }
 
@@ -490,7 +495,7 @@ async function deliverCommand(device, deviceId, payload) {
   return { ok: false, error: 'WLED device did not acknowledge the command' }
 }
 
-import { connectWledWebSocket, sendWledWebSocketCommand, disconnectWledWebSocket } from './wledWsService.js'
+import { connectWledWebSocket, sendWledWebSocketCommand, disconnectWledWebSocket, disconnectAllWledWebSockets } from './wledWsService.js'
 
 // ─── Polling & Live Streaming Engine ──────────────────────────────────────────
 
@@ -499,6 +504,7 @@ export function startPolling(device) {
 
   const db = getDb()
   let enriched = false  // tracks initial enrichment sync
+  let inFlight = false
   let lastKnownVer = device.firmware_ver ?? null
   let lastKnownLedCount = device.led_count ?? null
   let lastKnownMac = device.mac_address ?? null
@@ -512,69 +518,79 @@ export function startPolling(device) {
   })
 
   async function poll() {
-    const result = await fetchDeviceState(device)
-    if (result.ok) {
-      const combined = { ...result.state, info: result.info, _ts: Date.now() }
-      stateCache.set(device.id, combined)
+    if (inFlight) return
+    if (!pollTimers.has(device.id)) return
+    inFlight = true
+    try {
+      const result = await fetchDeviceState(device)
+      if (!pollTimers.has(device.id)) return
+      if (result.ok) {
+        const combined = { ...result.state, info: result.info, _ts: Date.now() }
+        stateCache.set(device.id, combined)
 
-      const info = result.info ?? {}
-      const newMac = info.mac ? String(info.mac) : null
-      const newVer = info.ver != null ? String(info.ver) : null
-      const newLedCount = info.leds?.count != null ? Number(info.leds.count) : null
+        const info = result.info ?? {}
+        const newMac = info.mac ? String(info.mac) : null
+        const newVer = info.ver != null ? String(info.ver) : null
+        const newLedCount = info.leds?.count != null ? Number(info.leds.count) : null
 
-      const needsInfoUpdate = !enriched ||
-        (newVer && newVer !== lastKnownVer) ||
-        (newLedCount != null && newLedCount !== lastKnownLedCount) ||
-        (newMac && newMac !== lastKnownMac)
+        const needsInfoUpdate = !enriched ||
+          (newVer && newVer !== lastKnownVer) ||
+          (newLedCount != null && newLedCount !== lastKnownLedCount) ||
+          (newMac && newMac !== lastKnownMac)
 
-      if (needsInfoUpdate) {
-        enriched = true
-        if (newVer) lastKnownVer = newVer
-        if (newLedCount != null) lastKnownLedCount = newLedCount
-        if (newMac) lastKnownMac = newMac
+        if (needsInfoUpdate) {
+          enriched = true
+          if (newVer) lastKnownVer = newVer
+          if (newLedCount != null) lastKnownLedCount = newLedCount
+          if (newMac) lastKnownMac = newMac
 
-        db.prepare(`
-          UPDATE devices SET
-            is_online    = 1,
-            last_seen_at = datetime('now'),
-            mac_address  = COALESCE(NULLIF(?, ''), mac_address),
-            firmware_ver = COALESCE(NULLIF(?, ''), firmware_ver),
-            led_count    = COALESCE(?, led_count),
-            updated_at   = datetime('now')
-          WHERE id = ?
-        `).run(
-          newMac,
-          newVer,
-          newLedCount,
-          device.id,
-        )
+          db.prepare(`
+            UPDATE devices SET
+              is_online    = 1,
+              last_seen_at = datetime('now'),
+              mac_address  = COALESCE(NULLIF(?, ''), mac_address),
+              firmware_ver = COALESCE(NULLIF(?, ''), firmware_ver),
+              led_count    = COALESCE(?, led_count),
+              updated_at   = datetime('now')
+            WHERE id = ?
+          `).run(
+            newMac,
+            newVer,
+            newLedCount,
+            device.id,
+          )
+        } else {
+          db.prepare(`UPDATE devices SET is_online = 1, last_seen_at = datetime('now') WHERE id = ?`)
+            .run(device.id)
+        }
+
+        notify(device.id, combined)
       } else {
-        db.prepare(`UPDATE devices SET is_online = 1, last_seen_at = datetime('now') WHERE id = ?`)
-          .run(device.id)
+        // Increment miss counter in state cache
+        const cached = stateCache.get(device.id) ?? {}
+        const misses = (cached._misses ?? 0) + 1
+        stateCache.set(device.id, { ...cached, _misses: misses, _ts: Date.now() })
+        if (misses === 3) {
+          db.prepare(`UPDATE devices SET is_online = 0 WHERE id = ?`).run(device.id)
+          notify(device.id, { ...stateCache.get(device.id), _offline: true })
+          logEvent('warn', 'poller', `Device "${device.name}" (${device.ip_address}) missed 3 polls and is marked offline`)
+        }
       }
-
-      notify(device.id, combined)
-    } else {
-      // Increment miss counter in state cache
-      const cached = stateCache.get(device.id) ?? {}
-      const misses = (cached._misses ?? 0) + 1
-      stateCache.set(device.id, { ...cached, _misses: misses, _ts: Date.now() })
-      if (misses === 3) {
-        db.prepare(`UPDATE devices SET is_online = 0 WHERE id = ?`).run(device.id)
-        notify(device.id, { ...stateCache.get(device.id), _offline: true })
-        logEvent('warn', 'poller', `Device "${device.name}" (${device.ip_address}) missed 3 polls and is marked offline`)
-      }
+    } finally {
+      inFlight = false
     }
   }
 
   const getSetting = (key) =>
     db.prepare('SELECT value FROM settings WHERE key = ?').get(key)?.value
 
-  const interval = parseInt(getSetting('poll_interval_ms') ?? '5000', 10)
+  const rawInterval = parseInt(getSetting('poll_interval_ms') ?? '5000', 10)
+  const interval = Number.isFinite(rawInterval) && rawInterval >= 500 ? rawInterval : 5000
 
-  poll()
   const timer = setInterval(poll, interval)
+  timer.unref?.()
   pollTimers.set(device.id, timer)
+  poll()
 }
 
 export function stopPolling(deviceId) {
@@ -585,7 +601,17 @@ export function stopPolling(deviceId) {
   }
 }
 
+export function stopAllPolling() {
+  for (const timer of pollTimers.values()) {
+    clearInterval(timer)
+  }
+  pollTimers.clear()
+  disconnectAllWledWebSockets()
+  pollingActive = false
+}
+
 export function startAllPolling() {
+  pollingActive = true
   const devices = listDevices()
   for (const device of devices) {
     startPolling(device)
@@ -599,12 +625,16 @@ export function clearStateCache() {
   logEvent('info', 'system', 'Device state cache cleared')
 }
 
-export function restartAllPolling() {
+export function restartAllPolling({ onlyIfActive = false } = {}) {
+  const wasActive = pollingActive
   for (const timer of pollTimers.values()) {
     clearInterval(timer)
   }
   pollTimers.clear()
+  disconnectAllWledWebSockets()
   stateCache.clear()
+  effectsCache.clear()
+  if (onlyIfActive && !wasActive) return
   startAllPolling()
   logEvent('info', 'poller', 'Poller restarted for all devices')
 }

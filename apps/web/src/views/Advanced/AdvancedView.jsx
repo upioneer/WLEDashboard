@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { systemApi, settingsApi, mediaApi } from '../../lib/api.js'
 import { useUIStore } from '../../stores/uiStore.js'
+import { copyToClipboard } from '../../lib/clipboard.js'
 import styles from './AdvancedView.module.css'
 
 export function AdvancedView() {
@@ -137,25 +138,31 @@ export function AdvancedView() {
     }
   }
 
-  const handleCopyLogs = () => {
+  const handleCopyLogs = async () => {
     const text = logs
       .slice()
       .reverse()
       .map(l => `[${l.timestamp}] [${l.level.toUpperCase()}] [${l.category}] ${l.message}`)
       .join('\n')
-    navigator.clipboard.writeText(text)
-    addToast({ message: 'Console logs copied to clipboard', type: 'info' })
+    const ok = await copyToClipboard(text)
+    addToast({
+      message: ok ? 'Console logs copied to clipboard' : 'Failed to copy console logs',
+      type: ok ? 'info' : 'error',
+    })
   }
 
-  const handleCopyDiagnostics = () => {
+  const handleCopyDiagnostics = async () => {
     if (!health && !diagnostics) return
     const diagReport = {
       timestamp: new Date().toISOString(),
       health,
       diagnostics,
     }
-    navigator.clipboard.writeText('```json\n' + JSON.stringify(diagReport, null, 2) + '\n```')
-    addToast({ message: 'System diagnostic report copied to clipboard', type: 'info' })
+    const ok = await copyToClipboard('```json\n' + JSON.stringify(diagReport, null, 2) + '\n```')
+    addToast({
+      message: ok ? 'System diagnostic report copied to clipboard' : 'Failed to copy diagnostic report',
+      type: ok ? 'info' : 'error',
+    })
   }
 
   const handleClearCache = async () => {

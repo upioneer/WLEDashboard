@@ -28,6 +28,8 @@ import { useAutomationStore } from '../../stores/automationStore.js'
 import { useDeviceStore } from '../../stores/deviceStore.js'
 import { useGroupStore } from '../../stores/groupStore.js'
 import { useSpatialStore } from '../../stores/spatialStore.js'
+import { useStudioStore } from '../../stores/studioStore.js'
+import { useStripStore } from '../../stores/stripStore.js'
 import { usePWAInstall } from '../../hooks/usePWAInstall.js'
 
 const DEFAULTS = {
@@ -312,7 +314,20 @@ export function Settings() {
     if (debounceTimers.current[key]) {
       clearTimeout(debounceTimers.current[key])
       delete debounceTimers.current[key]
-      if (key in pendingUpdates.current) {
+      if (key === 'location') {
+        const updates = {}
+        if ('latitude' in pendingUpdates.current) {
+          updates.latitude = pendingUpdates.current.latitude
+          delete pendingUpdates.current.latitude
+        }
+        if ('longitude' in pendingUpdates.current) {
+          updates.longitude = pendingUpdates.current.longitude
+          delete pendingUpdates.current.longitude
+        }
+        if (Object.keys(updates).length > 0) {
+          performSave(updates)
+        }
+      } else if (key in pendingUpdates.current) {
         const val = pendingUpdates.current[key]
         delete pendingUpdates.current[key]
         performSave({ [key]: val })
@@ -374,12 +389,10 @@ export function Settings() {
   const handleLocationChange = useCallback((lat, lng, immediate = true) => {
     const latStr = String(lat)
     const lngStr = String(lng)
-    setSettings(s => {
-      if (s.unit_prompt_shown !== 'true') {
-        setShowUnitPromptModal(true)
-      }
-      return { ...s, latitude: latStr, longitude: lngStr }
-    })
+    setSettings(s => ({ ...s, latitude: latStr, longitude: lngStr }))
+    if (settings.unit_prompt_shown !== 'true') {
+      setShowUnitPromptModal(true)
+    }
 
     if (immediate) {
       if (debounceTimers.current.location) clearTimeout(debounceTimers.current.location)
@@ -401,7 +414,7 @@ export function Settings() {
         performSave(updates)
       }, 400)
     }
-  }, [performSave])
+  }, [performSave, settings.unit_prompt_shown])
 
   const handleSelectUnitPreference = useCallback(async (choice) => {
     const updated = {
@@ -570,6 +583,18 @@ export function Settings() {
       setRestoreState('idle')
       setShowReplaceConfirm(false)
       setSelectedCategories(ALL_RESTORE_CATEGORIES)
+
+      await Promise.allSettled([
+        useDeviceStore.getState().fetchDevices(),
+        useGroupStore.getState().fetchGroups(),
+        useSpatialStore.getState().fetchHierarchy(),
+        useAutomationStore.getState().fetchAutomation(),
+        useStudioStore.getState().fetchStudioData(),
+        useStripStore.getState().fetchStrips(),
+        settingsApi.get().then((fresh) => {
+          if (fresh && typeof fresh === 'object') setSettings((s) => ({ ...s, ...fresh }))
+        }),
+      ])
     } catch (err) {
       addToast({ message: `Restore failed: ${err.message}`, type: 'error' })
       setRestoreState('previewing')
@@ -2033,10 +2058,14 @@ export function Settings() {
                         type="button"
                         className={styles.syncNowBtn}
                         onClick={async () => {
-                          const st = await telegramApi.approveChat(pc.chat_id)
-                          setTelegramStatus(st)
-                          setSettings(s => ({ ...s, telegram_allowed_chat_ids: st.allowedChatIds.join(', ') }))
-                          addToast({ message: `Approved Telegram Chat ID ${pc.chat_id}`, type: 'success' })
+                          try {
+                            const st = await telegramApi.approveChat(pc.chat_id)
+                            setTelegramStatus(st)
+                            setSettings(s => ({ ...s, telegram_allowed_chat_ids: st.allowedChatIds.join(', ') }))
+                            addToast({ message: `Approved Telegram Chat ID ${pc.chat_id}`, type: 'success' })
+                          } catch (err) {
+                            addToast({ message: `Failed to approve chat: ${err.message}`, type: 'error' })
+                          }
                         }}
                       >
                         Approve
@@ -2045,8 +2074,12 @@ export function Settings() {
                         type="button"
                         className={styles.secondaryBtn}
                         onClick={async () => {
-                          const st = await telegramApi.removeChat(pc.chat_id)
-                          setTelegramStatus(st)
+                          try {
+                            const st = await telegramApi.removeChat(pc.chat_id)
+                            setTelegramStatus(st)
+                          } catch (err) {
+                            addToast({ message: `Failed to dismiss chat: ${err.message}`, type: 'error' })
+                          }
                         }}
                       >
                         Dismiss

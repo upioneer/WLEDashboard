@@ -104,7 +104,7 @@ export const useUIStore = create((set, get) => ({
   favorites: (() => { try { return JSON.parse(localStorage.getItem('wled_favorites') || '[]') } catch { return [] } })(),
   toggleFavorite: (id) => set(s => {
     const next = s.favorites.includes(id) ? s.favorites.filter(x => x !== id) : [...s.favorites, id]
-    localStorage.setItem('wled_favorites', JSON.stringify(next))
+    writePref('wled_favorites', next)
     return { favorites: next }
   }),
 

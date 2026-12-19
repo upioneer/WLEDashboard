@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect } from 'react'
 import { useDeviceStore } from '../../stores/deviceStore.js'
 import { useGroupStore } from '../../stores/groupStore.js'
+import { useUIStore } from '../../stores/uiStore.js'
 import styles from './GroupEditorModal.module.css'
 
 const GROUP_TYPES = [
@@ -60,7 +61,8 @@ export function GroupEditorModal({ group = null, onClose, onSave }) {
         child_group_ids: selectedChildren,
       })
       onClose()
-    } catch {
+    } catch (err) {
+      useUIStore.getState().addToast({ message: err?.message || 'Failed to save group', type: 'error' })
       setSaving(false)
     }
   }
