@@ -8,7 +8,7 @@
   gap: 1rem;
   background: var(--bg-surface-2);
   border: 1px solid var(--border-subtle);
-  border-radius: 40px;
+  border-radius: var(--radius-l);
   padding: 0.5rem 1rem 0.5rem 0.5rem;
   box-shadow: var(--shadow-3);
   transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
@@ -64,7 +64,7 @@
   text-transform: uppercase;
   letter-spacing: 0.05em;
   padding: 1px 6px;
-  border-radius: 9999px;
+  border-radius: var(--radius-s);
   background: rgba(16, 185, 129, 0.18);
   color: var(--accent-emerald, #10b981);
   border: 1px solid rgba(16, 185, 129, 0.35);
@@ -74,7 +74,7 @@
 .fsAlbumArtFallback {
   width: 400px;
   height: 400px;
-  border-radius: 20px;
+  border-radius: var(--radius-l);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -89,7 +89,7 @@
   display: inline-block;
   margin-bottom: 0.75rem;
   padding: 4px 12px;
-  border-radius: 9999px;
+  border-radius: var(--radius-s);
   font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -179,7 +179,7 @@
 .fsAlbumArt {
   width: 400px;
   height: 400px;
-  border-radius: 20px;
+  border-radius: var(--radius-l);
   object-fit: cover;
   box-shadow: 0 30px 60px rgba(0,0,0,0.6), 0 0 100px var(--glow-color, transparent);
   transition: box-shadow 0.5s ease;

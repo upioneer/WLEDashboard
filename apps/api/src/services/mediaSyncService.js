@@ -210,16 +210,26 @@ async function resolveArtworkAndPalette(trackPayload, options = {}) {
   const cacheKey = artist || track ? `${artist.toLowerCase()}::${track.toLowerCase()}` : null
   const imageUrl = isUsableImageUrl(trackPayload.album_art) ? trackPayload.album_art : null
   const imageDataUri = trackPayload.album_art_data || null
+  const artKey = trackPayload.track_id || cacheKey || String(Date.now())
 
-  // Reuse LRU palette if no new explicit data URI and track matches cache
+  // Reuse LRU RGB palette if no new explicit data URI and track matches cache.
+  // paletteCache stores only extracted RGB colors + URLs (never raw image Buffers).
+  let cachedColors = null
+  let cachedResolvedArtUrl = null
   if (cacheKey && !imageDataUri) {
     const cached = getCachedPalette(cacheKey)
     if (cached && (!imageUrl || cached.sourceUrl === imageUrl)) {
-      currentArtwork = cached.artwork
-      return {
-        colors: cached.colors,
-        resolvedArtUrl: cached.resolvedArtUrl,
-        hasBufferedArt: Boolean(cached.artwork?.buffer),
+      cachedColors = cached.colors
+      cachedResolvedArtUrl = cached.resolvedArtUrl
+      const hasCurrentBufferedArt = currentArtwork?.key === artKey && Boolean(currentArtwork?.buffer)
+      const requiresProxy = Boolean(options._requiresProxy || trackPayload._requiresProxy)
+      const hasDirectHttpsArt = Boolean(cachedResolvedArtUrl && cachedResolvedArtUrl.startsWith('https://') && !requiresProxy)
+      if (hasDirectHttpsArt || hasCurrentBufferedArt) {
+        return {
+          colors: cachedColors,
+          resolvedArtUrl: cachedResolvedArtUrl,
+          hasBufferedArt: hasCurrentBufferedArt,
+        }
       }
     }
   }
@@ -280,17 +290,17 @@ async function resolveArtworkAndPalette(trackPayload, options = {}) {
 
   if (!buffer) {
     return {
-      colors: currentMediaState.colors?.length === 3 ? currentMediaState.colors : [],
-      resolvedArtUrl: null,
+      colors: cachedColors || (currentMediaState.colors?.length === 3 ? currentMediaState.colors : []),
+      resolvedArtUrl: cachedResolvedArtUrl || null,
       hasBufferedArt: false,
     }
   }
 
-  const colors = await extractPaletteFromBuffer(buffer)
+  const colors = cachedColors || await extractPaletteFromBuffer(buffer)
   const artworkEntry = {
     buffer,
     contentType,
-    key: trackPayload.track_id || cacheKey || String(Date.now()),
+    key: artKey,
     updatedAt: new Date().toISOString(),
   }
   currentArtwork = artworkEntry
@@ -300,7 +310,6 @@ async function resolveArtworkAndPalette(trackPayload, options = {}) {
       sourceUrl: imageUrl,
       resolvedArtUrl,
       colors,
-      artwork: artworkEntry,
     })
   }
 

@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
+import { memo, useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import {
   DndContext,
   closestCenter,
@@ -44,7 +44,7 @@ function RefreshIcon() {
   )
 }
 
-function SortableCard({ device, disabled, room, isHero, onToggleHero, animationDelay }) {
+const SortableCard = memo(function SortableCard({ device, disabled, room, isHero, onToggleHero, animationDelay }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
     useSortable({ id: device.id, disabled })
 
@@ -97,7 +97,7 @@ function SortableCard({ device, disabled, room, isHero, onToggleHero, animationD
       />
     </div>
   )
-}
+})
 
 function sortModeRoomLabel(room, device) {
   const leds = device?.led_count ? `${device.led_count} LEDs` : null
@@ -108,8 +108,18 @@ function sortModeRoomLabel(room, device) {
 // ─── Dashboard ────────────────────────────────────────────────────────────────
 
 export function Dashboard() {
-  const { devices, loading, error, fetchDevices, reorderDevices, sendCommand, latestFirmwareVersion, latestReleaseInfo, isFetchingFirmware, fetchLatestFirmware } = useDeviceStore()
-  const { groups, fetchGroups } = useGroupStore()
+  const devices = useDeviceStore(s => s.devices)
+  const loading = useDeviceStore(s => s.loading)
+  const error = useDeviceStore(s => s.error)
+  const fetchDevices = useDeviceStore(s => s.fetchDevices)
+  const reorderDevices = useDeviceStore(s => s.reorderDevices)
+  const sendCommand = useDeviceStore(s => s.sendCommand)
+  const latestFirmwareVersion = useDeviceStore(s => s.latestFirmwareVersion)
+  const latestReleaseInfo = useDeviceStore(s => s.latestReleaseInfo)
+  const isFetchingFirmware = useDeviceStore(s => s.isFetchingFirmware)
+  const fetchLatestFirmware = useDeviceStore(s => s.fetchLatestFirmware)
+  const groups = useGroupStore(s => s.groups)
+  const fetchGroups = useGroupStore(s => s.fetchGroups)
   const strips = useStripStore(s => s.strips)
   const fetchStrips = useStripStore(s => s.fetchStrips)
   const stopStrip = useStripStore(s => s.stopStrip)
@@ -117,7 +127,8 @@ export function Dashboard() {
   const studioEffects = useStudioStore(s => s.effects)
   const fetchStudioData = useStudioStore(s => s.fetchStudioData)
   const stopTimeline = useStudioStore(s => s.stopTimeline)
-  const { hierarchy, fetchHierarchy } = useSpatialStore()
+  const hierarchy = useSpatialStore(s => s.hierarchy)
+  const fetchHierarchy = useSpatialStore(s => s.fetchHierarchy)
   const setHeaderAccentColor = useUIStore(s => s.setHeaderAccentColor)
   const addToast = useUIStore(s => s.addToast)
   const sortMode = useUIStore(s => s.dashboardSortMode)

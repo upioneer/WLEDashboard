@@ -41,7 +41,7 @@
   text-transform: uppercase;
   letter-spacing: 0.06em;
   padding: 2px 8px;
-  border-radius: 9999px;
+  border-radius: var(--radius-s);
   background-color: rgba(239, 68, 68, 0.15);
   color: var(--accent-rose, #f43f5e);
   border: 1px solid rgba(239, 68, 68, 0.3);
@@ -77,7 +77,7 @@
   padding: 8px 16px;
   background-color: var(--surface-raised);
   border: 1px solid var(--border-subtle);
-  border-radius: 8px;
+  border-radius: var(--radius-m);
   color: var(--text-primary);
   font: var(--type-small);
   font-weight: 500;
@@ -115,7 +115,7 @@
 .kpiCard {
   background-color: var(--surface-raised);
   border: 1px solid var(--border-subtle);
-  border-radius: 12px;
+  border-radius: var(--radius-l);
   padding: var(--sp-4, 16px);
   display: flex;
   flex-direction: column;
@@ -209,7 +209,7 @@
 .panel {
   background-color: var(--surface-raised);
   border: 1px solid var(--border-subtle);
-  border-radius: 12px;
+  border-radius: var(--radius-l);
   padding: var(--sp-5, 20px);
   display: flex;
   flex-direction: column;
@@ -247,7 +247,7 @@
 .terminalWindow {
   background-color: #0b0f19;
   border: 1px solid #1e293b;
-  border-radius: 8px;
+  border-radius: var(--radius-m);
   padding: var(--sp-3, 12px);
   min-height: 380px;
   max-height: 480px;
@@ -326,7 +326,7 @@
 .filterPill {
   background: none;
   border: 1px solid var(--border-subtle);
-  border-radius: 9999px;
+  border-radius: var(--radius-s);
   padding: 4px 12px;
   font-size: 0.78rem;
   font-weight: 500;
@@ -351,7 +351,7 @@
 .checkCard {
   background-color: var(--surface-sunken, rgba(0, 0, 0, 0.2));
   border: 1px solid var(--border-subtle);
-  border-radius: 8px;
+  border-radius: var(--radius-m);
   padding: var(--sp-4, 16px);
   display: flex;
   flex-direction: column;
@@ -375,7 +375,7 @@
   font-size: 0.72rem;
   font-weight: 600;
   padding: 2px 8px;
-  border-radius: 9999px;
+  border-radius: var(--radius-s);
 }
 
 .checkStatusSuccess {
@@ -400,7 +400,7 @@
 .tableWrapper {
   overflow-x: auto;
   border: 1px solid var(--border-subtle);
-  border-radius: 8px;
+  border-radius: var(--radius-m);
 }
 
 .table {
@@ -432,7 +432,7 @@
 .dangerSection {
   border: 1px solid rgba(239, 68, 68, 0.4);
   background-color: rgba(239, 68, 68, 0.03);
-  border-radius: 12px;
+  border-radius: var(--radius-l);
   padding: var(--sp-6, 24px);
   display: flex;
   flex-direction: column;
@@ -466,7 +466,7 @@
 .dangerCard {
   background-color: var(--surface-raised);
   border: 1px solid var(--border-subtle);
-  border-radius: 10px;
+  border-radius: var(--radius-l);
   padding: var(--sp-4, 16px);
   display: flex;
   flex-direction: column;
@@ -499,7 +499,7 @@
   padding: 8px 16px;
   background-color: rgba(239, 68, 68, 0.15);
   border: 1px solid rgba(239, 68, 68, 0.4);
-  border-radius: 8px;
+  border-radius: var(--radius-m);
   color: #f87171;
   font: var(--type-small);
   font-weight: 600;
@@ -540,7 +540,7 @@
 .modalContent {
   background-color: var(--surface-raised);
   border: 1px solid var(--border-strong, #334155);
-  border-radius: 12px;
+  border-radius: var(--radius-l);
   padding: var(--sp-6, 24px);
   max-width: 480px;
   width: 100%;

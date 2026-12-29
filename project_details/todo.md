@@ -170,32 +170,52 @@
 
 ## PLANNED: PERFORMANCE IMPROVEMENTS
 
-* [ ] Route level `React.lazy` code splitting for `SpatialView` and Studio tabs to cut initial bundle size
-* [ ] Granular Zustand selectors and `React.memo` on `DeviceCard` plus throttled WebSocket state batching to eliminate fleet wide re render cascades
+* [x] Route level `React.lazy` code splitting for `SpatialView` and Studio tabs to cut initial bundle size
+* [x] Granular Zustand selectors and `React.memo` on `DeviceCard` plus throttled WebSocket state batching to eliminate fleet wide re render cascades
 * [ ] Rewrite 2D Matrix Editor grid onto an HTML5 `<canvas>` element instead of hundreds of individual DOM cells
-* [ ] Server side TTL cache for GitHub latest WLED firmware release checks (avoid per browser rate limits)
-* [ ] Debounce Studio speed and intensity slider commands while scrubbing live devices
-* [ ] Zero allocation 30 FPS DDP streaming loop with cached Virtual Strip member metadata
-* [ ] Consolidate device polling to a single `/json` request, honor `websocket_preferred` setting, and reduce per poll SQLite `last_seen_at` write churn
-* [ ] Cache extracted RGB arrays only inside `mediaSyncService` `paletteCache` to shrink heap footprint
+* [x] Server side TTL cache for GitHub latest WLED firmware release checks (avoid per browser rate limits)
+* [x] Debounce Studio speed and intensity slider commands while scrubbing live devices
+* [x] Zero allocation 30 FPS DDP streaming loop with cached Virtual Strip member metadata
+* [x] Consolidate device polling to a single `/json` request with fallback and reduce per poll SQLite `last_seen_at` write churn
+* [x] Cache extracted RGB arrays only inside `mediaSyncService` `paletteCache` to shrink heap footprint
 
 ## PLANNED: INFRASTRUCTURE, PACKAGING & DEPENDENCY HYGIENE
 
-* [ ] Remove legacy broken `apps/docker/` scaffold
-* [ ] Harden root `Dockerfile` with a non root user, explicit `HEALTHCHECK`, and a complete `.dockerignore`
+* [x] Remove legacy broken `apps/docker/` scaffold
+* [x] Harden root `Dockerfile` with a non root user, explicit `HEALTHCHECK`, and a complete `.dockerignore`
 * [ ] Add multi architecture `linux/amd64` and `linux/arm64` Docker builds in `.github/workflows/docker-publish.yml`
-* [ ] Add pull request CI workflow running `npm test` and `npm run build`
+* [x] Add pull request CI workflow running `npm test` and `npm run build`
 * [ ] Align dev port to `8301` across `docker-compose.yml` and Vite proxy configuration
-* [ ] Prune unused dependencies (`@tanstack/react-query`, `clsx`) from workspace manifests
+* [x] Prune unused dependencies (`@tanstack/react-query`) from workspace manifests
 * [ ] Decide whether to finish or remove the `src-tauri` desktop packaging scaffold and empty placeholder folders
 * [ ] Plan major dependency upgrades to clear remaining `npm audit` findings (`@fastify/static@11`, `fastify@5.12.10`, `zod@4`, `uuid@14`, `vite@8`, `react-router-dom@7.18.8`, `node-vibrant`)
 
 ## PLANNED: FEATURE FINISHING & NEW CAPABILITIES
 
-* [ ] Add `MobileNav` navigation parity for Virtual Strips and Advanced Mode views
+* [x] Add `MobileNav` navigation parity for Virtual Strips and Advanced Mode views
 * [ ] Implement True Sync Groups so grouped devices mirror state changes bidirectionally
 * [ ] Virtual Strips v2: auto stop duration timer, per member fallback behaviors, and 2D matrix spanning
 * [ ] Home Assistant and MQTT v1.2 parity: expose Virtual Strips and Media Sync entities, fetch `effect_list` so `LightEntityFeature.EFFECT` can be re enabled cleanly, and redact MQTT broker credentials in status responses
 * [ ] Automation Engine v2: webhook trigger endpoints, state condition guards, and holiday calendar dates
 * [ ] Lightweight `apps/cli` companion tool for headless fleet control and scripting
+* [x] Dashboard card LED density visualization in `DeviceOpticalBar` (distinct diode pitch and optical bleed for 30/m, 60/m, 96/m, and 144/m, plus seamless diffused COB bars at 160/m and above)
+* [x] Dashboard card live effect and palette animations via shared `effectSimulator` module with card palette selector and COB density picker options
+
+## PLANNED: MULTI PLATFORM LIGHTING SUPPORT
+
+### Phase 1: Device Provider Abstraction & Capability Model
+* [ ] Introduce modular `apps/api/src/providers/` driver registry with `wled` as default provider plus `provider` and `provider_meta_json` columns on `devices`
+* [ ] Define normalized per device capability flags (`power`, `brightness`, `rgb`, `cct`, `segments`, `effects`, `streaming`, `ota`) so Dashboard cards, Groups, 3D Spatial View, Automation, Media Sync, Weather Sync, Telegram, and MCP/ACP adapt automatically
+* [ ] Maintain a live Multi Platform Lighting Support guide in `apps/web/src/views/Guides/guidesData.js`, `project_details/playbooks/user_guide.md`, and `README.md` with a capability matrix documenting setup, supported features, and platform limitations as each provider ships
+
+### Phase 2: Native High Fit Local Providers
+* [ ] Philips Hue provider: local `CLIP API v2` HTTPS REST plus Server Sent Events push state, mDNS discovery, Bridge button pairing flow in Settings, and optional Entertainment API DTLS streaming (update docs with Bridge pairing, Zigbee mesh benefits, and Entertainment area prerequisites)
+* [ ] LIFX provider: hub free native LAN UDP port `56700`, `GetService` discovery, individual bulbs plus native `SetColorZones` multi zone strip control (update docs with broadcast discovery notes and multi zone streaming usage)
+* [ ] Govee LAN provider: hub free UDP JSON ports `4001`, `4002`, and `4003` for power, brightness, RGB, and CCT (update docs explicitly calling out manual LAN Control opt in inside the Govee app, model variability, and official local segment and streaming limitations)
+
+### Phase 3: Extended Addressable & Universal Ecosystems
+* [ ] Nanoleaf OpenAPI provider: local HTTP port `16021` plus UDP `extControl` panel streaming and mDNS pairing (update docs with physical button pairing and panel layout notes)
+* [ ] Home Assistant `light.*` entity bridge provider: reuse existing HA connection settings to bring HA managed lights into WLEDashboard groups, spatial view, and sync engines (update docs with token scope and polling latency expectations)
+* [ ] Matter controller provider via `matter.js`: `OnOff`, `LevelControl`, and `ColorControl` clusters over local IPv6/UDP with PIN/QR or multi admin commissioning (update docs with commissioning prerequisites and cluster limitations)
+* [ ] Optional Twinkly local provider: UDP port `5555` discovery, HTTP challenge response authentication, and realtime frame streaming (update docs noting unofficial reverse engineered protocol caveats)
 

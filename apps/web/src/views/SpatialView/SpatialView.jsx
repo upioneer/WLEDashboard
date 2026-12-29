@@ -987,6 +987,8 @@ export function SpatialView() {
                     <option value="60">60 LEDs/m</option>
                     <option value="96">96 LEDs/m</option>
                     <option value="144">144 LEDs/m</option>
+                    <option value="320">320 LEDs/m (COB)</option>
+                    <option value="480">480 LEDs/m (COB)</option>
                   </select>
                 </label>
               </div>

@@ -326,3 +326,116 @@ export function executeFactoryReset(confirmation) {
   logEvent('error', 'system', 'CRITICAL: Full factory reset executed. All user data wiped.')
   return { ok: true, message: 'Factory reset completed successfully' }
 }
+
+// ─── Server-side TTL Cache for Upstream WLED Release Checks ─────────────────
+
+const WLED_RELEASE_TTL_MS = 6 * 60 * 60 * 1000
+const WLED_RELEASE_URLS = [
+  'https://api.github.com/repos/wled/WLED/releases/latest',
+  'https://api.github.com/repos/Aircoookie/WLED/releases/latest',
+]
+
+let wledReleaseCache = null // { fetchedAtMs, payload }
+let wledReleaseInFlight = null
+
+export function clearWledReleaseCache() {
+  wledReleaseCache = null
+  wledReleaseInFlight = null
+}
+
+async function fetchLatestWledFromGitHub(fetchImpl) {
+  let lastError = 'GitHub API unavailable'
+  for (const url of WLED_RELEASE_URLS) {
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 6000)
+    try {
+      const res = await fetchImpl(url, {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'User-Agent': 'WLEDashboard',
+        },
+        signal: controller.signal,
+      })
+      if (!res.ok) {
+        lastError = `HTTP ${res.status}`
+        continue
+      }
+      const data = await res.json()
+      if (data?.tag_name) {
+        const cleanTag = String(data.tag_name).replace(/^v/i, '')
+        return {
+          ok: true,
+          version: cleanTag,
+          release: {
+            name: data.name || data.tag_name,
+            tagName: cleanTag,
+            publishedAt: data.published_at || null,
+            body: data.body || '',
+            htmlUrl: data.html_url || null,
+          },
+        }
+      }
+      lastError = 'Release payload missing tag_name'
+    } catch (err) {
+      lastError = err?.name === 'AbortError' ? 'Request timed out' : (err?.message || 'Fetch error')
+    } finally {
+      clearTimeout(timeout)
+    }
+  }
+  return { ok: false, error: lastError }
+}
+
+export async function getLatestWledRelease({ force = false, fetchImpl = globalThis.fetch } = {}) {
+  const now = Date.now()
+  if (!force && wledReleaseCache && (now - wledReleaseCache.fetchedAtMs < WLED_RELEASE_TTL_MS)) {
+    return {
+      ...wledReleaseCache.payload,
+      cached: true,
+    }
+  }
+
+  if (!force && wledReleaseInFlight) {
+    return wledReleaseInFlight
+  }
+
+  const run = (async () => {
+    const result = await fetchLatestWledFromGitHub(fetchImpl)
+    if (result.ok) {
+      const fetchedAt = new Date().toISOString()
+      const payload = {
+        ok: true,
+        fetchedAt,
+        version: result.version,
+        release: result.release,
+      }
+      wledReleaseCache = { fetchedAtMs: Date.now(), payload }
+      return { ...payload, cached: false }
+    }
+
+    if (wledReleaseCache) {
+      return {
+        ...wledReleaseCache.payload,
+        cached: true,
+        stale: true,
+        error: result.error,
+      }
+    }
+
+    return {
+      ok: false,
+      cached: false,
+      version: null,
+      release: null,
+      error: result.error,
+    }
+  })()
+
+  if (!force) {
+    wledReleaseInFlight = run.finally(() => {
+      wledReleaseInFlight = null
+    })
+    return wledReleaseInFlight
+  }
+
+  return run
+}

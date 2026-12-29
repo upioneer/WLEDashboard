@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { NavLink, Link } from 'react-router-dom'
+import { useUIStore } from '../../stores/uiStore.js'
 import { LogoMark } from '../Logo/LogoMark.jsx'
 import styles from './MobileNav.module.css'
 
@@ -9,16 +10,27 @@ const MOBILE_NAV_ITEMS = [
   { to: '/groups',     label: 'Groups',         icon: GroupsIcon },
   { to: '/automation', label: 'Automation',     icon: AutoIcon },
   { to: '/studio',     label: 'Studio',         icon: StudioIcon },
+  { to: '/strips',     label: 'Virtual Strips', icon: StripsIcon },
   { to: '/devices',    label: 'Device Manager', icon: DevicesIcon },
+]
+
+const MOBILE_FOOTER_ITEMS = [
   { to: '/guides',     label: 'Guides & Docs',  icon: GuidesIcon },
   { to: '/settings',   label: 'Settings',       icon: SettingsIcon },
 ]
 
 export function MobileNav({ showInstallButton, onOpenInstall }) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const advancedMode = useUIStore(s => s.advancedMode)
 
   const toggleMenu = () => setMenuOpen(prev => !prev)
   const closeMenu = () => setMenuOpen(false)
+
+  const navItems = [
+    ...MOBILE_NAV_ITEMS,
+    ...(advancedMode ? [{ to: '/advanced', label: 'Advanced', icon: AdvancedIcon }] : []),
+    ...MOBILE_FOOTER_ITEMS,
+  ]
 
   return (
     <header className={styles.mobileNav} aria-label="Mobile navigation header">
@@ -68,7 +80,7 @@ export function MobileNav({ showInstallButton, onOpenInstall }) {
             aria-label="Mobile menu"
           >
             <ul className={styles.drawerList} role="list">
-              {MOBILE_NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+              {navItems.map(({ to, label, icon: Icon }) => (
                 <li key={to}>
                   <NavLink
                     to={to}
@@ -205,6 +217,27 @@ function GuidesIcon() {
     <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
       <path d="M2 3.5C2 2.67 2.67 2 3.5 2H7.5C8.33 2 9 2.67 9 3.5V15C9 14.17 8.33 13.5 7.5 13.5H3.5C2.67 13.5 2 14.17 2 15V3.5Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
       <path d="M16 3.5C16 2.67 15.33 2 14.5 2H10.5C9.67 2 9 2.67 9 3.5V15C9 14.17 9.67 13.5 10.5 13.5H14.5C15.33 13.5 16 14.17 16 15V3.5Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+function StripsIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
+      <rect x="1" y="6" width="16" height="6" rx="3" stroke="currentColor" strokeWidth="1.5" />
+      <circle cx="5.5" cy="9" r="1" fill="currentColor" />
+      <circle cx="9" cy="9" r="1" fill="currentColor" opacity="0.55" />
+      <circle cx="12.5" cy="9" r="1" fill="currentColor" opacity="0.55" />
+    </svg>
+  )
+}
+
+function AdvancedIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
+      <rect x="2" y="2" width="14" height="14" rx="3" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M5.5 6.5L8 9L5.5 11.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      <line x1="9.5" y1="12" x2="13" y2="12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
     </svg>
   )
 }

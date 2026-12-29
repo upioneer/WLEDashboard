@@ -75,7 +75,7 @@
   background-color: var(--accent-violet-10);
   border: 1px solid var(--accent-violet);
   color: var(--accent-violet);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-m);
   font: var(--type-small);
   font-size: 0.78rem;
   font-weight: 600;

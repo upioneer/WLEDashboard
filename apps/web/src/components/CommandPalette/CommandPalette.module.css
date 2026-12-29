@@ -15,7 +15,7 @@
   max-width: 640px;
   background: #131620;
   border: 1px solid var(--border-strong);
-  border-radius: 12px;
+  border-radius: var(--radius-l);
   box-shadow: 0 28px 70px rgba(0, 0, 0, 0.75);
   overflow: hidden;
   animation: cmdIn 140ms var(--ease-out-expo);
@@ -94,7 +94,7 @@
   align-items: center;
   gap: 6px;
   padding: 3px 9px;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-s);
   border: 1px solid var(--border-default);
   background: var(--surface-input);
   color: var(--text-secondary);

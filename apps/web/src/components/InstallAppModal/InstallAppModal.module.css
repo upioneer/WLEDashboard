@@ -103,7 +103,7 @@
   gap: var(--sp-2);
   align-self: flex-start;
   padding: 4px 10px;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-s);
   background-color: var(--surface-overlay);
   border: 1px solid var(--border-subtle);
   color: var(--text-primary);

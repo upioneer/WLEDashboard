@@ -239,7 +239,7 @@
   border: 1px solid var(--accent-violet);
   color: var(--accent-violet);
   padding: 2px 8px;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-s);
   font: var(--type-micro);
   font-weight: 600;
   z-index: 5;
@@ -482,7 +482,7 @@
 .firmwareVersionBadge {
   font: var(--type-micro);
   padding: 2px 8px;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-s);
   background-color: var(--accent-violet-10);
   border: 1px solid var(--accent-violet);
   color: var(--accent-violet);
@@ -590,7 +590,7 @@
 .firmwareTag {
   font: var(--type-micro);
   padding: 1px 6px;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-s);
   background-color: var(--accent-amber-10);
   border: 1px solid var(--accent-amber);
   color: var(--accent-amber);

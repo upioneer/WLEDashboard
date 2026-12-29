@@ -40,6 +40,18 @@ Orchestrate your WLED fleet from a 12 column Bento Live Stage designed for clari
 
 ![WLEDashboard Main Dashboard](project_details/changelog/v1.0.0/screenshots/bento-dashboard-corporate.png)
 
+### Live Effect Cards & LED Density
+
+Watch non Solid WLED effects and palettes animate directly on every Dashboard card using the shared simulator engine. Physical strip density visually scales from spaced 30/m diodes through denser 60/m and 144/m strips up to seamless continuous COB diffuser bars at 320/m and 480/m.
+
+![Dashboard Live Effects and COB Density](project_details/changelog/v1.2.0/screenshots/dashboard-live-effects.png)
+
+### Card Effect & Palette Picker
+
+Click any device card effect chip to search firmware effects, tune speed and intensity sliders with live debounced updates, and switch color palettes directly from the modal with instant visual preview on the card strip.
+
+![Card Effect and Palette Picker](project_details/changelog/v1.2.0/screenshots/card-effect-palette-picker.png)
+
 ### Group Management
 
 Organize devices into physical zones, synchronized scenes, and custom lighting clusters. Control group power, group brightness, and group colors simultaneously with automatic device command distribution.

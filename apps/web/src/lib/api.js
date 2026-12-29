@@ -232,4 +232,5 @@ export const systemApi = {
   clearCache: () => request('POST', '/system/actions/clear-cache'),
   resetSpatial: () => request('POST', '/system/actions/reset-spatial'),
   factoryReset: (confirm) => request('POST', '/system/actions/factory-reset', { confirm }),
+  getLatestWledRelease: (force = false) => request('GET', force ? '/system/wled-latest?force=1' : '/system/wled-latest'),
 }

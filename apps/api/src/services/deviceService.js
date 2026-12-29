@@ -172,13 +172,29 @@ export function reorderDevices(orderedIds) {
 
 // ─── WLED Proxy ───────────────────────────────────────────────────────────────
 
-export async function fetchDeviceState(device) {
+export async function fetchDeviceState(device, fetchImpl = globalThis.fetch) {
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), 4000)
   try {
+    // Prefer single consolidated /json request to halve ESP8266/ESP32 HTTP overhead
+    try {
+      const combinedRes = await fetchImpl(`http://${device.ip_address}/json`, { signal: controller.signal })
+      if (combinedRes.ok) {
+        const data = await combinedRes.json()
+        if (data?.state && data?.info) {
+          return { state: data.state, info: data.info, ok: true }
+        }
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        return { ok: false, error: err.message }
+      }
+      // Fall through to split /json/state + /json/info endpoints
+    }
+
     const [stateRes, infoRes] = await Promise.all([
-      fetch(`http://${device.ip_address}/json/state`, { signal: controller.signal }),
-      fetch(`http://${device.ip_address}/json/info`, { signal: controller.signal }),
+      fetchImpl(`http://${device.ip_address}/json/state`, { signal: controller.signal }),
+      fetchImpl(`http://${device.ip_address}/json/info`, { signal: controller.signal }),
     ])
     if (!stateRes.ok || !infoRes.ok) {
       return { ok: false, error: `HTTP ${!stateRes.ok ? stateRes.status : infoRes.status}` }
@@ -499,12 +515,16 @@ import { connectWledWebSocket, sendWledWebSocketCommand, disconnectWledWebSocket
 
 // ─── Polling & Live Streaming Engine ──────────────────────────────────────────
 
+const LAST_SEEN_WRITE_INTERVAL_MS = 60_000
+
 export function startPolling(device) {
   if (!device || device.id?.startsWith('demo-') || pollTimers.has(device.id)) return
 
   const db = getDb()
   let enriched = false  // tracks initial enrichment sync
   let inFlight = false
+  let lastOnline = device.is_online === 1
+  let lastSeenWriteMs = 0
   let lastKnownVer = device.firmware_ver ?? null
   let lastKnownLedCount = device.led_count ?? null
   let lastKnownMac = device.mac_address ?? null
@@ -559,9 +579,16 @@ export function startPolling(device) {
             newLedCount,
             device.id,
           )
+          lastOnline = true
+          lastSeenWriteMs = Date.now()
         } else {
-          db.prepare(`UPDATE devices SET is_online = 1, last_seen_at = datetime('now') WHERE id = ?`)
-            .run(device.id)
+          const nowMs = Date.now()
+          if (!lastOnline || (nowMs - lastSeenWriteMs >= LAST_SEEN_WRITE_INTERVAL_MS)) {
+            db.prepare(`UPDATE devices SET is_online = 1, last_seen_at = datetime('now') WHERE id = ?`)
+              .run(device.id)
+            lastOnline = true
+            lastSeenWriteMs = nowMs
+          }
         }
 
         notify(device.id, combined)
@@ -572,6 +599,7 @@ export function startPolling(device) {
         stateCache.set(device.id, { ...cached, _misses: misses, _ts: Date.now() })
         if (misses === 3) {
           db.prepare(`UPDATE devices SET is_online = 0 WHERE id = ?`).run(device.id)
+          lastOnline = false
           notify(device.id, { ...stateCache.get(device.id), _offline: true })
           logEvent('warn', 'poller', `Device "${device.name}" (${device.ip_address}) missed 3 polls and is marked offline`)
         }

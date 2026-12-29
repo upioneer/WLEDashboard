@@ -6,6 +6,7 @@ import {
   executeRestartPoller,
   executeResetSpatial,
   executeFactoryReset,
+  getLatestWledRelease,
 } from '../services/systemService.js'
 import { getSystemLogs, clearSystemLogs } from '../services/loggerService.js'
 
@@ -62,6 +63,12 @@ export async function systemRoutes(fastify) {
   // POST /api/system/actions/reset-spatial - Delete 3D spatial layout
   fastify.post('/system/actions/reset-spatial', async () => {
     return executeResetSpatial()
+  })
+
+  // GET /api/system/wled-latest - Server-cached latest upstream WLED release
+  fastify.get('/system/wled-latest', async (req) => {
+    const force = req.query?.force === '1' || req.query?.force === 'true'
+    return await getLatestWledRelease({ force })
   })
 
   // POST /api/system/actions/factory-reset - Full factory reset of SQLite database

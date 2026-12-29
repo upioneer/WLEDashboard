@@ -251,7 +251,7 @@
   background-color: var(--accent-amber-10);
   color: var(--accent-amber);
   padding: 2px 6px;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-s);
   font-weight: 600;
   letter-spacing: 0.02em;
 }

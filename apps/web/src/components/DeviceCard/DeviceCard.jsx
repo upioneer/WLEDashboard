@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useSpringGroup } from '../../lib/spring.js'
 import { useDeviceStore } from '../../stores/deviceStore.js'
@@ -14,6 +14,7 @@ import {
   pctToWledBri,
 } from '../../lib/colors.js'
 import { buildSolidColorPayload, buildEffectPayload } from '../../lib/commands.js'
+import { WLED_DEFAULT_PALETTES } from '../../lib/effectSimulator.js'
 import { Toggle } from '../Toggle/Toggle.jsx'
 import { Slider } from '../Slider/Slider.jsx'
 import { ColorPickerCompact } from '../ColorPicker/ColorPickerCompact.jsx'
@@ -27,13 +28,14 @@ const DEBOUNCE_MS = 50
 
 function useDebounce(fn, ms) {
   const timer = useRef(null)
+  useEffect(() => () => clearTimeout(timer.current), [])
   return useCallback((...args) => {
     clearTimeout(timer.current)
     timer.current = setTimeout(() => fn(...args), ms)
   }, [fn, ms])
 }
 
-export function DeviceCard({
+export const DeviceCard = memo(function DeviceCard({
   device,
   isManualSort,
   dragAttributes,
@@ -52,6 +54,10 @@ export function DeviceCard({
   const deviceEffects = useDeviceStore(s => s.deviceEffects[device.id])
   const fetchDeviceEffects = useDeviceStore(s => s.fetchDeviceEffects)
   const studioEffects = useStudioStore(s => s.effects)
+  const studioPalettes = useStudioStore(s => s.paletteCatalog)
+  const availablePalettes = Array.isArray(studioPalettes) && studioPalettes.length > 0
+    ? studioPalettes
+    : WLED_DEFAULT_PALETTES
   const addToast     = useUIStore(s => s.addToast)
   const cardColorAccents = useUIStore(s => s.cardColorAccents)
   const showLiveCanvases = useUIStore(s => s.showLiveCanvases)
@@ -70,6 +76,7 @@ export function DeviceCard({
   const [effectSearch, setEffectSearch] = useState('')
   const [effectSpeed, setEffectSpeed] = useState(128)
   const [effectIntensity, setEffectIntensity] = useState(128)
+  const [effectPalette, setEffectPalette] = useState(0)
   const [segmentsOpen, setSegmentsOpen] = useState(false)
 
   const liveState     = device.liveState ?? {}
@@ -84,18 +91,43 @@ export function DeviceCard({
   const segments      = extractAllSegmentColors(liveState)
   const rawSegments   = Array.isArray(liveState.seg) ? liveState.seg : []
   const effectIndex   = liveState.seg?.[0]?.fx ?? null
-  const effectName    = useMemo(() => {
-    if (effectIndex === null || effectIndex === undefined) return 'Solid'
-    if (Array.isArray(deviceEffects) && typeof deviceEffects[effectIndex] === 'string' && deviceEffects[effectIndex]) {
-      return deviceEffects[effectIndex]
+  const resolveEffectName = useCallback((fx, fxName) => {
+    if (fx === null || fx === undefined) return 'Solid'
+    if (Array.isArray(deviceEffects) && typeof deviceEffects[fx] === 'string' && deviceEffects[fx]) {
+      return deviceEffects[fx]
     }
-    if (typeof liveState.seg?.[0]?.fxName === 'string' && liveState.seg[0].fxName) {
-      return liveState.seg[0].fxName
+    if (typeof fxName === 'string' && fxName) {
+      return fxName
     }
-    const catMatch = studioEffects.find(e => e.id === effectIndex)
+    const catMatch = studioEffects.find(e => e.id === fx)
     if (catMatch?.name) return catMatch.name
-    return effectIndex === 0 ? 'Solid' : `Effect ${effectIndex}`
-  }, [effectIndex, deviceEffects, liveState.seg, studioEffects])
+    return fx === 0 ? 'Solid' : `Effect ${fx}`
+  }, [deviceEffects, studioEffects])
+  const effectName    = useMemo(() => {
+    return resolveEffectName(effectIndex, liveState.seg?.[0]?.fxName)
+  }, [effectIndex, liveState.seg, resolveEffectName])
+  const activePaletteId = editingChip === 'effect' ? effectPalette : (liveState.seg?.[0]?.pal ?? 0)
+  const activeSpeed     = editingChip === 'effect' ? effectSpeed : (liveState.seg?.[0]?.sx ?? 128)
+  const activeIntensity = editingChip === 'effect' ? effectIntensity : (liveState.seg?.[0]?.ix ?? 128)
+  const segmentSpecs    = useMemo(() => {
+    if (rawSegments.length === 0) return null
+    return rawSegments.map((seg, idx) => {
+      const fx = seg?.fx ?? (idx === 0 ? (effectIndex ?? 0) : 0)
+      const isEditingSeg0 = idx === 0 && editingChip === 'effect'
+      return {
+        start: seg?.start,
+        stop: seg?.stop,
+        on: seg?.on !== false,
+        bri: seg?.bri ?? 255,
+        effectIndex: fx,
+        effectName: resolveEffectName(fx, seg?.fxName),
+        paletteId: isEditingSeg0 ? effectPalette : (seg?.pal ?? 0),
+        speed: isEditingSeg0 ? effectSpeed : (seg?.sx ?? 128),
+        intensity: isEditingSeg0 ? effectIntensity : (seg?.ix ?? 128),
+        colors: Array.isArray(seg?.col) ? seg.col : undefined,
+      }
+    })
+  }, [rawSegments, effectIndex, editingChip, effectPalette, effectSpeed, effectIntensity, resolveEffectName])
 
   const pickerEffects = useMemo(() => {
     const base = Array.isArray(deviceEffects) && deviceEffects.length > 0
@@ -157,6 +189,18 @@ export function DeviceCard({
       seg: [{ id: 0, bri: wledBri }],
     })
   }, DEBOUNCE_MS)
+
+  const debouncedEffectSpeed = useDebounce((sx) => {
+    sendCommand(device.id, { seg: [{ id: 0, sx }] })
+  }, 80)
+
+  const debouncedEffectIntensity = useDebounce((ix) => {
+    sendCommand(device.id, { seg: [{ id: 0, ix }] })
+  }, 80)
+
+  const debouncedSegmentBri = useDebounce((segId, wledBri) => {
+    sendCommand(device.id, { seg: [{ id: segId, bri: wledBri, on: wledBri > 0 }] })
+  }, 80)
 
   const handleBriChange = useCallback((pct) => {
     isDragging.current = true
@@ -294,6 +338,7 @@ export function DeviceCard({
       setEffectSearch('')
       setEffectSpeed(liveState.seg?.[0]?.sx ?? 128)
       setEffectIntensity(liveState.seg?.[0]?.ix ?? 128)
+      setEffectPalette(liveState.seg?.[0]?.pal ?? 0)
       fetchDeviceEffects(device.id)
     }
   }
@@ -305,7 +350,7 @@ export function DeviceCard({
         effectName: fxName,
         speed: effectSpeed,
         intensity: effectIntensity,
-        paletteId: fxId === 0 ? 0 : (liveState.seg?.[0]?.pal ?? 0),
+        paletteId: fxId === 0 ? 0 : effectPalette,
         color: fxId === 0 ? localColor : null,
         existingSegments: liveState.seg,
       })
@@ -724,6 +769,12 @@ export function DeviceCard({
             dominantColor={dominantColor || localColor}
             segments={segments}
             effectIndex={effectIndex ?? 0}
+            effectName={effectName}
+            paletteId={activePaletteId}
+            speed={activeSpeed}
+            intensity={activeIntensity}
+            segmentSpecs={segmentSpecs}
+            ledDensity={device.led_density ?? 60}
             isHero={isHero}
             showLiveCanvases={showLiveCanvases}
             wellClassName={[styles.opticalWell, isHero && styles.opticalWellHero].filter(Boolean).join(' ')}
@@ -772,7 +823,7 @@ export function DeviceCard({
                         aria-label={`Brightness for segment ${segId}`}
                         onChange={(e) => {
                           const wledBri = pctToWledBri(Number(e.target.value))
-                          sendCommand(device.id, { seg: [{ id: segId, bri: wledBri, on: wledBri > 0 }] })
+                          debouncedSegmentBri(segId, wledBri)
                         }}
                       />
                       <button
@@ -846,7 +897,11 @@ export function DeviceCard({
                     isOnline ? styles.editableChip : styles.chipDisabled, 
                     styles.densityChip
                   ].filter(Boolean).join(' ')} 
-                  title={isOnline ? "Click to edit LED density" : `${device.led_density}/m (Device unreachable)`}
+                  title={
+                    isOnline
+                      ? `Click to edit LED density${device.led_density >= 160 ? ' (COB)' : ''}`
+                      : `${device.led_density}/m${device.led_density >= 160 ? ' (COB)' : ''} (Device unreachable)`
+                  }
                   onClick={isOnline ? () => startChipEdit('led_density', device.led_density) : undefined}
                   aria-disabled={!isOnline}
                 >
@@ -989,7 +1044,7 @@ export function DeviceCard({
                     onChange={e => {
                       const sx = Number(e.target.value)
                       setEffectSpeed(sx)
-                      sendCommand(device.id, { seg: [{ id: 0, sx }] })
+                      debouncedEffectSpeed(sx)
                     }}
                   />
                 </label>
@@ -1003,9 +1058,30 @@ export function DeviceCard({
                     onChange={e => {
                       const ix = Number(e.target.value)
                       setEffectIntensity(ix)
-                      sendCommand(device.id, { seg: [{ id: 0, ix }] })
+                      debouncedEffectIntensity(ix)
                     }}
                   />
+                </label>
+              </div>
+              <div className={styles.effectPaletteRow}>
+                <label className={styles.effectTuneField}>
+                  <span>Color Palette</span>
+                  <select
+                    className={styles.effectPaletteSelect}
+                    aria-label="Color Palette"
+                    value={effectPalette}
+                    onChange={e => {
+                      const pal = Number(e.target.value)
+                      setEffectPalette(pal)
+                      sendCommand(device.id, { seg: [{ id: 0, pal }] })
+                    }}
+                  >
+                    {availablePalettes.map(p => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
                 </label>
               </div>
               <div className={styles.effectList} role="listbox" aria-label="WLED Effects">
@@ -1049,6 +1125,8 @@ export function DeviceCard({
                     <option value="60">60 LEDs/m</option>
                     <option value="96">96 LEDs/m</option>
                     <option value="144">144 LEDs/m</option>
+                    <option value="320">320 LEDs/m (COB)</option>
+                    <option value="480">480 LEDs/m (COB)</option>
                   </select>
                 ) : (
                   <input
@@ -1117,7 +1195,7 @@ export function DeviceCard({
       />
     </>
   )
-}
+})
 
 // ─── Card Icons ───────────────────────────────────────────────────────────────
 

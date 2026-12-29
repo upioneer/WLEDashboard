@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { devicesApi } from '../lib/api.js'
+import { devicesApi, systemApi } from '../lib/api.js'
 import { nextCommandSeq, isStaleResponse, mergeLiveState } from '../lib/commands.js'
 
 const externalCommandListeners = new Set()
@@ -42,31 +42,23 @@ export const useDeviceStore = create((set, get) => ({
     if (get().isFetchingFirmware) return
     set({ isFetchingFirmware: true })
     try {
-      const headers = force ? { 'Cache-Control': 'no-cache' } : {}
-      let res = await fetch('https://api.github.com/repos/wled/WLED/releases/latest', { headers })
-      if (!res.ok) {
-        res = await fetch('https://api.github.com/repos/Aircoookie/WLED/releases/latest', { headers })
-      }
-      if (res.ok) {
-        const data = await res.json()
-        if (data.tag_name) {
-          const cleanTag = data.tag_name.replace(/^v/i, '')
-          set({
-            latestFirmwareVersion: cleanTag,
-            latestReleaseInfo: {
-              name: data.name || data.tag_name,
-              tagName: cleanTag,
-              publishedAt: data.published_at,
-              body: data.body || '',
-              htmlUrl: data.html_url,
-            },
-            isFetchingFirmware: false,
-          })
-          return
-        }
+      const data = await systemApi.getLatestWledRelease(force)
+      if (data?.ok && data?.version) {
+        set({
+          latestFirmwareVersion: data.version,
+          latestReleaseInfo: data.release || {
+            name: `v${data.version}`,
+            tagName: data.version,
+            publishedAt: null,
+            body: '',
+            htmlUrl: null,
+          },
+          isFetchingFirmware: false,
+        })
+        return
       }
     } catch (err) {
-      console.warn('Failed to fetch latest WLED firmware from GitHub', err)
+      console.warn('Failed to fetch latest WLED firmware from server cache', err)
     }
     set({ isFetchingFirmware: false })
   },
@@ -174,11 +166,17 @@ export const useDeviceStore = create((set, get) => ({
     }
   },
 
-  // Live state patch from WebSocket or polling response
-  patchLiveState: (deviceId, liveState) => {
-    set(s => ({
-      devices: s.devices.map(d => {
-        if (d.id !== deviceId) return d
+  // Live state batch patch from WebSocket or polling response.
+  // Preserves exact object references for unaffected devices so React.memo skips re-renders.
+  patchLiveStatesBatch: (updates) => {
+    const entries = updates instanceof Map ? updates : new Map(Object.entries(updates || {}))
+    if (entries.size === 0) return
+    set(s => {
+      let changed = false
+      const nextDevices = s.devices.map(d => {
+        if (!entries.has(d.id)) return d
+        const liveState = entries.get(d.id)
+        changed = true
         const updated = { ...d, liveState }
         if (liveState?.info?.ver && liveState.info.ver !== d.firmware_ver) {
           updated.firmware_ver = String(liveState.info.ver)
@@ -188,7 +186,13 @@ export const useDeviceStore = create((set, get) => ({
         }
         return updated
       })
-    }))
+      return changed ? { devices: nextDevices } : s
+    })
+  },
+
+  // Live state patch from WebSocket or polling response
+  patchLiveState: (deviceId, liveState) => {
+    get().patchLiveStatesBatch(new Map([[deviceId, liveState]]))
   },
 
   // Optimistic command: update local state, fire API, rollback on failure.

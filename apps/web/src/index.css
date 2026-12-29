@@ -60,11 +60,15 @@
     0 16px 32px hsl(225, 30%, 4%, 0.20),
     0 32px 64px hsl(225, 30%, 4%, 0.10);
 
-  /* Border radii */
-  --radius-s:    5px;
-  --radius-m:    7px;
-  --radius-l:   10px;
-  --radius-xl:  14px;
+  /* Border radii (sharp architectural scale) */
+  --radius-xs:   2px;
+  --radius-s:    3px;
+  --radius-m:    4px;
+  --radius-l:    6px;
+  --radius-xl:   8px;
+  --radius-sm:   3px;
+  --radius-md:   4px;
+  --radius-pill: 4px;
   --radius-full: 9999px;
 
   /* Spacing (4px base) */

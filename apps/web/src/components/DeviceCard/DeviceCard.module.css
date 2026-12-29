@@ -87,7 +87,7 @@
 
 .opticalWell {
   height: 22px;
-  border-radius: 6px;
+  border-radius: var(--radius-s);
   background: #080a0f;
   border: 1px solid var(--border-subtle);
   box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.75);
@@ -102,13 +102,13 @@
 .opticalWell canvas {
   width: 100%;
   height: 100%;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
   display: block;
 }
 
 .offlineStripBar {
   height: 14px;
-  border-radius: 5px;
+  border-radius: var(--radius-s);
   background: repeating-linear-gradient(
     to right,
     var(--surface-overlay) 0 8px,
@@ -629,7 +629,7 @@ button.chip:disabled:hover,
   padding: 2px 8px;
   background-color: var(--accent-amber-10);
   border: 1px solid var(--accent-amber);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-s);
   font: var(--type-micro);
   font-weight: 600;
   color: var(--accent-amber);
@@ -783,6 +783,26 @@ button.chip:disabled:hover,
 .effectTuneField input[type="range"] {
   width: 100%;
   accent-color: var(--accent-violet);
+}
+
+.effectPaletteRow {
+  display: flex;
+  flex-direction: column;
+}
+
+.effectPaletteSelect {
+  width: 100%;
+  padding: 6px 8px;
+  background: var(--surface-input);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-s);
+  color: var(--text-primary);
+  font: var(--type-small);
+}
+
+.effectPaletteSelect:focus {
+  outline: none;
+  border-color: var(--accent-violet);
 }
 
 .effectList {

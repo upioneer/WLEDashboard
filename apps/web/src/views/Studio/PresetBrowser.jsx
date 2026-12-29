@@ -217,7 +217,17 @@ export function PresetBrowser() {
             <Slider
               id="studio-speed"
               value={Math.round((speed / 255) * 100)}
-              onCommit={pct => { const v = Math.round((pct / 100) * 255); setSpeed(v); applyPreview({ speed: v }) }}
+              onChange={pct => {
+                const v = Math.round((pct / 100) * 255)
+                setSpeed(v)
+                queuePreview({ speed: v })
+              }}
+              onCommit={pct => {
+                clearTimeout(previewTimer.current)
+                const v = Math.round((pct / 100) * 255)
+                setSpeed(v)
+                applyPreview({ speed: v })
+              }}
               label={`Effect Speed (${speed})`}
             />
           </div>
@@ -225,7 +235,17 @@ export function PresetBrowser() {
             <Slider
               id="studio-intensity"
               value={Math.round((intensity / 255) * 100)}
-              onCommit={pct => { const v = Math.round((pct / 100) * 255); setIntensity(v); applyPreview({ intensity: v }) }}
+              onChange={pct => {
+                const v = Math.round((pct / 100) * 255)
+                setIntensity(v)
+                queuePreview({ intensity: v })
+              }}
+              onCommit={pct => {
+                clearTimeout(previewTimer.current)
+                const v = Math.round((pct / 100) * 255)
+                setIntensity(v)
+                applyPreview({ intensity: v })
+              }}
               label={`Effect Intensity (${intensity})`}
             />
           </div>

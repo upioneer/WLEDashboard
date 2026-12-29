@@ -1,17 +1,18 @@
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { useStudioStore } from '../../stores/studioStore.js'
 import { useDeviceStore } from '../../stores/deviceStore.js'
 import { useGroupStore } from '../../stores/groupStore.js'
 import { PixelStripCanvas } from '../../components/PixelStripCanvas/PixelStripCanvas.jsx'
 import { PresetBrowser } from './PresetBrowser.jsx'
-import { TimelineEditor } from './TimelineEditor.jsx'
-import { PaletteDesigner } from './PaletteDesigner.jsx'
-import { AudioVisualizer } from '../../components/AudioVisualizer/AudioVisualizer.jsx'
-import { MatrixEditor } from './MatrixEditor.jsx'
-import { ObjectDesigner } from './ObjectDesigner.jsx'
-import { StripPerformer } from './StripPerformer.jsx'
 import styles from './StudioView.module.css'
+
+const TimelineEditor = lazy(() => import('./TimelineEditor.jsx').then(m => ({ default: m.TimelineEditor })))
+const PaletteDesigner = lazy(() => import('./PaletteDesigner.jsx').then(m => ({ default: m.PaletteDesigner })))
+const AudioVisualizer = lazy(() => import('../../components/AudioVisualizer/AudioVisualizer.jsx').then(m => ({ default: m.AudioVisualizer })))
+const MatrixEditor = lazy(() => import('./MatrixEditor.jsx').then(m => ({ default: m.MatrixEditor })))
+const ObjectDesigner = lazy(() => import('./ObjectDesigner.jsx').then(m => ({ default: m.ObjectDesigner })))
+const StripPerformer = lazy(() => import('./StripPerformer.jsx').then(m => ({ default: m.StripPerformer })))
 
 export default function StudioView() {
   const activeTab        = useStudioStore(s => s.activeTab)
@@ -120,13 +121,15 @@ export default function StudioView() {
 
       {/* Active Tab Panel */}
       <div className={styles.tabContent}>
-        {activeTab === 'presets' && <PresetBrowser />}
-        {activeTab === 'timeline' && <TimelineEditor />}
-        {activeTab === 'palette' && <PaletteDesigner />}
-        {activeTab === 'audio' && <AudioVisualizer />}
-        {activeTab === 'matrix' && <MatrixEditor />}
-        {activeTab === 'objects' && <ObjectDesigner />}
-        {activeTab === 'strips' && <StripPerformer />}
+        <Suspense fallback={<div className={styles.skeletonCanvas} aria-busy="true" />}>
+          {activeTab === 'presets' && <PresetBrowser />}
+          {activeTab === 'timeline' && <TimelineEditor />}
+          {activeTab === 'palette' && <PaletteDesigner />}
+          {activeTab === 'audio' && <AudioVisualizer />}
+          {activeTab === 'matrix' && <MatrixEditor />}
+          {activeTab === 'objects' && <ObjectDesigner />}
+          {activeTab === 'strips' && <StripPerformer />}
+        </Suspense>
       </div>
     </main>
   )

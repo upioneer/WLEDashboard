@@ -20,13 +20,36 @@ function getWebSocketUrl() {
  * Reconnects automatically with exponential backoff.
  */
 export function useDeviceWebSocket() {
-  const patchLiveState = useDeviceStore(s => s.patchLiveState)
+  const patchLiveStatesBatch = useDeviceStore(s => s.patchLiveStatesBatch)
   const wsRef = useRef(null)
   const retryRef = useRef(null)
   const retryDelay = useRef(1000)
 
   useEffect(() => {
     let unmounted = false
+    const pendingStates = new Map()
+    let flushRafId = null
+    let flushTimerId = null
+
+    function flushPendingStates() {
+      flushRafId = null
+      flushTimerId = null
+      if (unmounted || pendingStates.size === 0) return
+      const batch = new Map(pendingStates)
+      pendingStates.clear()
+      patchLiveStatesBatch(batch)
+    }
+
+    function queueStateUpdate(deviceId, state) {
+      pendingStates.set(deviceId, state)
+      if (flushRafId !== null || flushTimerId !== null) return
+      const canRaf = typeof requestAnimationFrame === 'function' && (typeof document === 'undefined' || !document.hidden)
+      if (canRaf) {
+        flushRafId = requestAnimationFrame(flushPendingStates)
+      } else {
+        flushTimerId = setTimeout(flushPendingStates, 50)
+      }
+    }
 
     function scheduleRetry() {
       if (unmounted) return
@@ -61,7 +84,7 @@ export function useDeviceWebSocket() {
           try {
             const msg = JSON.parse(event.data)
             if (msg.type === 'state_update') {
-              patchLiveState(msg.deviceId, msg.state)
+              queueStateUpdate(msg.deviceId, msg.state)
             } else if (msg.type === 'media_update' || msg.type === 'spotify_update') {
               useUIStore.getState().setMediaState(msg.state)
             } else if (msg.type === 'weather_update') {
@@ -94,6 +117,13 @@ export function useDeviceWebSocket() {
     return () => {
       unmounted = true
       clearTimeout(retryRef.current)
+      if (flushRafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(flushRafId)
+      }
+      if (flushTimerId !== null) {
+        clearTimeout(flushTimerId)
+      }
+      pendingStates.clear()
       if (wsRef.current) {
         try {
           wsRef.current.close()
@@ -101,5 +131,5 @@ export function useDeviceWebSocket() {
         wsRef.current = null
       }
     }
-  }, [patchLiveState])
+  }, [patchLiveStatesBatch])
 }

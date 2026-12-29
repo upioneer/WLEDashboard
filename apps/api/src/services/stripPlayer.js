@@ -1,6 +1,6 @@
 import { getStrip, saveLastPlay, validatePattern, listStrips } from './stripService.js'
 import { getDevice, fetchDeviceState, sendDeviceCommand, registerCommandPreemptor } from './deviceService.js'
-import { sendDdpRgbFrame } from './ddpService.js'
+import { sendDdpRgbBuffer, DDP_HEADER_BYTES, DDP_LEDS_PER_PACKET } from './ddpService.js'
 import { renderStripFrame } from './stripPatterns.js'
 import { logEvent } from './loggerService.js'
 
@@ -110,8 +110,25 @@ async function writeFallback(strip, pattern, params, skipPreempt = ['strip']) {
   }))
 }
 
-function sliceFor(frame, start, length) {
-  return frame.slice(start, start + length)
+function buildMemberEntries(members) {
+  const entries = []
+  let start = 0
+  for (const m of members) {
+    const device = getDevice(m.device_id)
+    const length = Math.max(0, Number(m.length) || 0)
+    entries.push({
+      device_id: m.device_id,
+      ip_address: device?.ip_address || null,
+      start,
+      length,
+      offset: Number(m.offset) || 0,
+      reverse: Boolean(m.reverse),
+      rgbBuf: new Uint8Array(length * 3),
+      packetBuf: Buffer.allocUnsafe(DDP_HEADER_BYTES + Math.min(length, DDP_LEDS_PER_PACKET) * 3),
+    })
+    start += length
+  }
+  return entries
 }
 
 export async function playStrip(id, { pattern, params = {} } = {}, { tickMs = TICK_MS, pingMs = PING_MS, skipPreempt = [] } = {}) {
@@ -158,6 +175,7 @@ export async function playStrip(id, { pattern, params = {} } = {}, { tickMs = TI
   saveLastPlay(id, { pattern, params })
 
   const startedAt = Date.now()
+  const memberEntries = buildMemberEntries(strip.members)
   const health = new Map(strip.members.map((m) => [m.device_id, { ok: true, lastError: null }]))
   const memberIds = new Set(strip.members.map((m) => m.device_id))
   let frames = 0
@@ -171,6 +189,7 @@ export async function playStrip(id, { pattern, params = {} } = {}, { tickMs = TI
     params,
     health,
     memberIds,
+    memberEntries,
     stripName: strip.name,
     getFps: () => fps,
     snapshots,
@@ -179,21 +198,48 @@ export async function playStrip(id, { pattern, params = {} } = {}, { tickMs = TI
   const tick = () => {
     const elapsed = Date.now() - startedAt
     const frame = renderStripFrame(playerState.pattern, strip.total_leds, playerState.params, elapsed)
-    let start = 0
-    for (const m of strip.members) {
-      const h = health.get(m.device_id)
-      const device = getDevice(m.device_id)
-      if (h?.ok && device) {
-        try {
-          const slice = sliceFor(frame, start, m.length)
-          if (m.reverse) slice.reverse()
-          sendDdpRgbFrame(device.ip_address, slice, { ledOffset: m.offset })
-        } catch (err) {
-          h.ok = false
-          h.lastError = err.message
+    for (let idx = 0; idx < memberEntries.length; idx++) {
+      const entry = memberEntries[idx]
+      if (!entry.ip_address || entry.length <= 0) continue
+      const h = health.get(entry.device_id)
+      if (!h?.ok) continue
+      try {
+        const rgbBuf = entry.rgbBuf
+        const len = entry.length
+        const base = entry.start
+        if (entry.reverse) {
+          for (let i = 0; i < len; i++) {
+            const px = frame[base + len - 1 - i]
+            const o = i * 3
+            if (px) {
+              rgbBuf[o]     = px[0]
+              rgbBuf[o + 1] = px[1]
+              rgbBuf[o + 2] = px[2]
+            } else {
+              rgbBuf[o] = rgbBuf[o + 1] = rgbBuf[o + 2] = 0
+            }
+          }
+        } else {
+          for (let i = 0; i < len; i++) {
+            const px = frame[base + i]
+            const o = i * 3
+            if (px) {
+              rgbBuf[o]     = px[0]
+              rgbBuf[o + 1] = px[1]
+              rgbBuf[o + 2] = px[2]
+            } else {
+              rgbBuf[o] = rgbBuf[o + 1] = rgbBuf[o + 2] = 0
+            }
+          }
         }
+        sendDdpRgbBuffer(entry.ip_address, rgbBuf, len, {
+          ledOffset: entry.offset,
+          packetBuf: entry.packetBuf,
+        })
+      } catch (err) {
+        h.ok = false
+        h.lastError = err.message
       }
-      start += m.length
     }
     frames += 1
     const now = Date.now()
@@ -206,11 +252,16 @@ export async function playStrip(id, { pattern, params = {} } = {}, { tickMs = TI
 
   const timer = setInterval(tick, tickMs)
   const pinger = setInterval(() => {
-    for (const m of strip.members) {
-      const device = getDevice(m.device_id)
-      if (!device) continue
+    for (let idx = 0; idx < memberEntries.length; idx++) {
+      const entry = memberEntries[idx]
+      const device = getDevice(entry.device_id)
+      if (!device) {
+        entry.ip_address = null
+        continue
+      }
+      entry.ip_address = device.ip_address
       pingMember(device.ip_address).then((ok) => {
-        const h = health.get(m.device_id)
+        const h = health.get(entry.device_id)
         if (h) {
           h.ok = ok
           h.lastError = ok ? null : 'Unreachable'

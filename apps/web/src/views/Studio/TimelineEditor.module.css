@@ -362,7 +362,7 @@
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-s);
   background: var(--accent-emerald-10);
   border: 1px solid var(--accent-emerald);
   color: var(--accent-emerald);
