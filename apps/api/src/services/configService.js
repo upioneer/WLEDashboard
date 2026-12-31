@@ -12,6 +12,8 @@ export const SENSITIVE_SETTING_KEYS = new Set([
   'spotify_client_secret',
   'spotify_refresh_token',
   'media_ha_token',
+  'media_ma_token',
+  'media_getsongbpm_api_key',
   'media_lastfm_api_key',
   'openweathermap_api_key',
   'media_webhook_token',

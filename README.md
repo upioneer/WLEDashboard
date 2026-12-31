@@ -52,6 +52,18 @@ Click any device card effect chip to search firmware effects, tune speed and int
 
 ![Card Effect and Palette Picker](project_details/changelog/v1.2.0/screenshots/card-effect-palette-picker.png)
 
+### Music Assistant & Crate Analyzer
+
+Connect natively to Music Assistant over WebSocket for real time playback state, queue lookahead, per player WLED room routing, and audio latency phase nudge controls. Analyze tracks into a local SQLite crate for BPM, beatgrid downbeats, Camelot musical key, energy curve, and song sections.
+
+![Music Assistant and Crate Analyzer Settings](project_details/changelog/v1.3.0/screenshots/settings-music-assistant-crate.png)
+
+### Settings Search & Custom Wallpapers
+
+Filter all 17 Settings sections instantly from a sticky search bar that jumps straight to matching Media Sync tabs. Upload a custom PNG, JPEG, WEBP, or GIF wallpaper shared across your LAN with Fill, Fit, Stretch, Center, and Tile modes plus alignment, opacity, and blur controls.
+
+![Settings Search and Custom Wallpaper Controls](project_details/changelog/v1.3.0/screenshots/settings-search-wallpaper.png)
+
 ### Group Management
 
 Organize devices into physical zones, synchronized scenes, and custom lighting clusters. Control group power, group brightness, and group colors simultaneously with automatic device command distribution.

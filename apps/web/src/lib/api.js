@@ -53,6 +53,16 @@ export const settingsApi = {
   get: () => request('GET', '/settings'),
   update: (data) => request('PATCH', '/settings', data),
   regenerateApiToken: () => request('POST', '/settings/api-token/regenerate'),
+  uploadWallpaper: async (formData) => {
+    const res = await fetch(`${BASE}/settings/wallpaper`, {
+      method: 'POST',
+      body: formData,
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`)
+    return json
+  },
+  deleteWallpaper: () => request('DELETE', '/settings/wallpaper'),
 }
 
 // ─── Groups ───────────────────────────────────────────────────────────────────
@@ -187,6 +197,31 @@ export const mediaApi = {
   clearNowPlaying: () => request('DELETE', '/media/now-playing'),
   getHaEntities: () => request('GET', '/media/ha/entities'),
   testHa: (data) => request('POST', '/media/ha/test', data),
+  getMaPlayers: () => request('GET', '/media/ma/players'),
+  testMa: (data) => request('POST', '/media/ma/test', data),
+  setLatency: (data) => request('PATCH', '/media/latency', data),
+  listAnalyses: ({ search = '', limit = 50, offset = 0 } = {}) => {
+    const q = new URLSearchParams()
+    if (search) q.set('search', search)
+    q.set('limit', String(limit))
+    q.set('offset', String(offset))
+    return request('GET', `/media/analysis?${q.toString()}`)
+  },
+  getCurrentAnalysis: () => request('GET', '/media/analysis/current'),
+  lookupAnalysis: (data) => request('POST', '/media/analysis/lookup', data),
+  saveAnalysisOverride: (trackKey, data) => request('PUT', `/media/analysis/${encodeURIComponent(trackKey)}`, data),
+  deleteAnalysis: (trackKey) => request('DELETE', `/media/analysis/${encodeURIComponent(trackKey)}`),
+  uploadTrackForAnalysis: async (formData) => {
+    const res = await fetch(`${BASE}/media/analysis/upload`, {
+      method: 'POST',
+      body: formData,
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`)
+    return json
+  },
+  startLibraryScan: (dir) => request('POST', '/media/analysis/scan', dir !== undefined ? { dir } : {}),
+  getLibraryScanStatus: () => request('GET', '/media/analysis/scan/status'),
   validateWhitelist: (whitelist) => request('POST', '/media/whitelist/validate', { whitelist }),
 }
 

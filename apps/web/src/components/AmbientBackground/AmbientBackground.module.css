@@ -11,6 +11,12 @@
   inset: 0;
 }
 
+.wallpaper {
+  position: absolute;
+  inset: 0;
+  transition: opacity 180ms ease;
+}
+
 .full {
   position: absolute;
   inset: 0;

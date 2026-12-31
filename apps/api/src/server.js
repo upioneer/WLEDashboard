@@ -81,7 +81,7 @@ await fastify.register(websocket)
 
 await fastify.register(multipart, {
   limits: {
-    fileSize: 16 * 1024 * 1024, // 16MB limit for .bin firmware files
+    fileSize: 32 * 1024 * 1024, // 32MB limit for .bin firmware and audio analysis uploads
   }
 })
 

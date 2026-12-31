@@ -953,14 +953,21 @@ export const GUIDES = [
         content: "Enable Media Sync per device or group on the Dashboard using the Sync pill button, then configure one or more sources in Settings > Media Sync:",
         steps: [
           "Spotify Tab: Paste your Client ID and Client Secret, copy the generated Redirect URI, and authorize over HTTPS or localhost.",
+          "Music Assistant Tab: Enter your Music Assistant server URL (port 8095 by default) and optional Long-Lived Access Token, then click Test & Discover Players. WLEDashboard connects over WebSocket (/ws) for real-time player_updated and queue_updated events, supports per-player WLED target group mapping, and exposes per-player audio latency offset controls (-25ms / -10ms / +10ms / +25ms) to lock lighting cues to AirPlay, Sonos, Cast, or Snapcast speaker buffering.",
+          "Music Assistant Auth Tip (Home Assistant OAuth 'Invalid client id'): When opening Music Assistant directly on a local IP (especially non-RFC1918 subnets or domain-primary Home Assistant instances), HA OAuth can reject the redirect URL with 'Error: Invalid client id'. Open Music Assistant via your normal Home Assistant sidebar (Ingress), go to Settings > Profile > Security, and create a Long-Lived Access Token. WLEDashboard authenticates directly against port 8095 using that token and never needs HA OAuth or a public subdomain.",
           "Home Assistant Tab: Enter your Home Assistant HTTPS URL and Long-Lived Access Token, then click Test & Discover Players to monitor specific media_player entities or leave empty to auto-detect any playing room speaker.",
           "Last.fm & ListenBrainz Tab: Enable Last.fm (with username and free API key) or ListenBrainz (username only, zero API key needed) for cross-platform scrobble polling over HTTPS. Missing album covers automatically fall back to secure HTTPS artwork lookups.",
           "Push Webhook Tab: Point any browser extension (reading navigator.mediaSession), desktop SMTC/MPRIS helper, or automation script at POST /api/media/now-playing with Authorization: Bearer <API Token>.",
+          "Crate Analyzer Tab: Pre-analyze track intelligence (BPM, beatgrid, musical key, Camelot wheel, energy curve, and intro/verse/buildup/drop sections). Local WAV files analyze natively with zero extra dependencies; MP3/FLAC/M4A/OGG/OPUS use ffmpeg when installed. Streaming tracks fall back to external metadata lookup (ReccoBeats for Spotify track IDs or optional GetSongBPM API key) plus manual Tap Tempo, key, and beat offset overrides.",
         ],
       },
       {
+        title: "Dashboard Personalization, Wallpapers & Settings Search",
+        content: "Use the sticky search bar at the top of Settings to filter all 17 sections instantaneously (searching 'music assistant' or 'crate' jumps straight to the matching Media Sync tab). Under Settings > Background & Ambiance, switch Background Type to Wallpaper to upload a PNG, JPEG, WEBP, or GIF image (up to 10 MB, stored on the server so all LAN browsers share it), then adjust Fill/Fit/Stretch/Center/Tile display mode, alignment, opacity, and blur. Device cards also animate non-Solid WLED effects and palettes live across discrete LED densities (30/m through 144/m) and seamless COB bars (320/m and 480/m).",
+      },
+      {
         title: "Source Priority & Multi-Room Arbitration",
-        content: "When multiple music integrations are active, Settings > Media Sync > Active Source Arbitration lets you choose Auto Priority or pin a single provider. In Auto Priority mode, real-time sources take precedence (Webhook > Home Assistant > Spotify > Last.fm > ListenBrainz), and webhook tracks automatically clear after your configured Stale Timeout.",
+        content: "When multiple music integrations are active, Settings > Media Sync > Active Source Arbitration lets you choose Auto Priority or pin a single provider. In Auto Priority mode, real-time sources take precedence (Webhook > Music Assistant > Home Assistant > Spotify > Last.fm > ListenBrainz), and webhook tracks automatically clear after your configured Stale Timeout.",
       },
       {
         title: "Security Policy: HTTPS-Only Default & Advanced Mode HTTP Whitelist",

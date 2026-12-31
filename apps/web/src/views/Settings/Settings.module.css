@@ -1707,4 +1707,277 @@
   flex-wrap: wrap;
 }
 
+/* Music Assistant & Crate Analyzer Panels */
+.intelStatusRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.intelFieldRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: 8px 0;
+}
+
+.intelFieldStack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.intelLabel {
+  font: var(--type-small);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.intelHint {
+  margin: 0;
+  font: var(--type-micro);
+  color: var(--text-tertiary);
+}
+
+.intelInlineField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font: var(--type-micro);
+  color: var(--text-secondary);
+}
+
+.maPlayerCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-m);
+  background-color: var(--surface-overlay);
+  border: 1px solid var(--border-default);
+}
+
+.maPlayerTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.maPlayerControls {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.nudgeInlineRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.nudgeSmallBtn {
+  padding: 4px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-default);
+  background-color: var(--surface-raised);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.nudgeSmallBtn:hover {
+  border-color: var(--accent-violet);
+  color: var(--text-primary);
+}
+
+.nudgeInput {
+  width: 78px;
+  padding: 4px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-default);
+  background-color: var(--surface-input);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  text-align: center;
+}
+
+.crateUploadCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--radius-m);
+  background-color: var(--surface-overlay);
+  border: 1px solid var(--border-default);
+}
+
+.crateUploadRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.crateList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 380px;
+  overflow-y: auto;
+}
+
+.crateItem {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-s);
+  background-color: var(--surface-overlay);
+  border: 1px solid var(--border-subtle);
+}
+
+.crateItemTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.crateTrackMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 180px;
+}
+
+.crateTrackMeta strong {
+  font: var(--type-small);
+  color: var(--text-primary);
+}
+
+.crateTrackMeta span {
+  font: var(--type-micro);
+  color: var(--text-secondary);
+}
+
+.crateBadges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.crateBadge,
+.crateSourceBadge {
+  padding: 2px 7px;
+  border-radius: var(--radius-xs);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  background-color: rgba(139, 92, 246, 0.14);
+  border: 1px solid rgba(139, 92, 246, 0.3);
+  color: var(--text-primary);
+}
+
+.crateSourceBadge {
+  background-color: var(--surface-raised);
+  border-color: var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.crateEditGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* Settings Search & Custom Wallpaper Controls */
+.section[hidden] {
+  display: none !important;
+}
+
+.settingsSearchBar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: var(--sp-4);
+  padding: 10px 12px;
+  border-radius: var(--radius-m);
+  background-color: var(--surface-raised);
+  border: 1px solid var(--border-default);
+}
+
+.settingsSearchInput {
+  flex: 1;
+  min-width: 220px;
+  padding: 8px 12px;
+  border-radius: var(--radius-s);
+  border: 1px solid var(--border-default);
+  background-color: var(--surface-input);
+  color: var(--text-primary);
+  font: var(--type-body);
+}
+
+.settingsSearchInput:focus {
+  outline: none;
+  border-color: var(--accent-violet);
+}
+
+.settingsSearchMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: var(--type-micro);
+  color: var(--text-secondary);
+}
+
+.settingsEmptyState {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 2rem;
+  border-radius: var(--radius-m);
+  background-color: var(--surface-raised);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.wallpaperActionRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wallpaperPreviewBox {
+  position: relative;
+  width: 100%;
+  height: 128px;
+  border-radius: var(--radius-m);
+  border: 1px solid var(--border-default);
+  background-color: var(--surface-base);
+  overflow: hidden;
+}
+
+.wallpaperPreviewInner {
+  position: absolute;
+  inset: 0;
+}
+
 

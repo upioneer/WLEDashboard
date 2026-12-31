@@ -17,7 +17,7 @@ Welcome to WLEDashboard, a high performance, local first control surface for WLE
 
 ### Dashboard (`/`)
 
-* **Device Cards**: Live power toggle, dynamic brightness slider with fill glow, primary color picker, and segment preview bar.
+* **Device Cards**: Live power toggle, dynamic brightness slider with fill glow, primary color picker, live animated effect and palette optical bar with physical LED density rendering (`30/m` through `144/m` plus seamless COB bars at `320/m` and `480/m`), and an Effect Picker modal with speed, intensity, and palette selectors.
 * **Category Filters**: Interactive stat pills (`Devices`, `Online`, `Offline`, `ON`, `OFF`) for instant device filtering.
 * **Identify Mode**: Pulsing gold alert effect with state snapshot restoration.
 
@@ -44,10 +44,14 @@ Welcome to WLEDashboard, a high performance, local first control surface for WLE
 
 ### Settings (`/settings`)
 
+* **Quick Search**: Sticky search bar filters all 17 settings sections instantly and jumps straight to the matching Media Sync tab when searching for Music Assistant or Crate Analyzer.
+* **Background & Custom Wallpapers**: Choose shell patterns or upload a custom PNG, JPEG, WEBP, or GIF wallpaper (up to 10 MB, stored server side for LAN sharing) with Fill, Fit, Stretch, Center, and Tile modes plus alignment, opacity, and blur controls.
+* **Music Assistant Integration**: Connect over local WebSocket (`/ws`, port `8095`) with a Long Lived Access Token generated inside Music Assistant (via Home Assistant Ingress if direct IP OAuth returns an invalid client id error). Add unencrypted LAN HTTP origins under Advanced Mode Outbound Media Security. Supports player discovery, per player WLED target group mapping, next track queue lookahead, and per player latency offset calibration with quick phase nudge buttons.
+* **Crate Analyzer**: Cache BPM, beatgrid downbeats, musical key and Camelot wheel code, bar energy curve, and structural song sections in SQLite. Analyze local WAV files natively or MP3, FLAC, M4A, OGG, and OPUS files when `ffmpeg` is installed. Streaming tracks fall back to external metadata lookups (ReccoBeats or optional GetSongBPM API key) with manual Tap Tempo, key, and beat offset overrides.
 * **Location Map Picker**: Visual OpenStreetMap pin drop with 15km privacy radius circle for automatic sun times calculation.
 * **Unit System**: Switch room dimensions between Imperial (`ft`) and Metric (`m`).
-* **In-App Update Notification**: Real time check against GitHub Releases with 1 click copy command.
-* **Backup & Restore**: Full JSON database snapshot covering all 17 tables with version mismatch inspection and merge or replace modes.
+* **In App Update Notification**: Real time check against GitHub Releases with server side caching and 1 click copy command.
+* **Backup & Restore**: Full JSON database snapshot covering all 19 tables with selective category restore, version mismatch inspection, and merge or replace modes.
 
 ---
 

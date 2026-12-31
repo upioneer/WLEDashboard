@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import {
   settingsApi,
@@ -18,7 +18,16 @@ import { LocationMapPicker } from '../../components/LocationMapPicker/LocationMa
 import { Toggle } from '../../components/Toggle/Toggle.jsx'
 import { useUpdateCheck } from '../../hooks/useUpdateCheck.js'
 import { copyToClipboard } from '../../lib/clipboard.js'
-import { BACKGROUND_PATTERNS, BACKGROUND_MODES } from '../../lib/background.js'
+import {
+  BACKGROUND_TYPES,
+  PATTERN_OPTIONS,
+  BACKGROUND_MODES,
+  WALLPAPER_FIT_MODES,
+  WALLPAPER_POSITIONS,
+  getBackgroundType,
+  buildWallpaperStyle,
+} from '../../lib/background.js'
+import { SETTINGS_SECTIONS, filterSettingsSections } from '../../lib/settingsSearch.js'
 import { isDefaultQuickPalette } from '../../lib/colorPalette.js'
 import { checkGeolocationSupport, describeGeoError } from '../../lib/geolocation.js'
 import { sortedByName } from '../../lib/sort.js'
@@ -27,6 +36,7 @@ import styles from './Settings.module.css'
 import { useAutomationStore } from '../../stores/automationStore.js'
 import { useDeviceStore } from '../../stores/deviceStore.js'
 import { useGroupStore } from '../../stores/groupStore.js'
+import { MusicAssistantPanel, CrateAnalyzerPanel } from './MediaIntelPanels.jsx'
 import { useSpatialStore } from '../../stores/spatialStore.js'
 import { useStudioStore } from '../../stores/studioStore.js'
 import { useStripStore } from '../../stores/stripStore.js'
@@ -44,8 +54,15 @@ const DEFAULTS = {
   spotify_client_id: '',
   spotify_client_secret: '',
   media_active_mode: 'auto',
-  media_source_priority: 'webhook,homeassistant,spotify,lastfm,listenbrainz',
+  media_source_priority: 'webhook,musicassistant,homeassistant,spotify,lastfm,listenbrainz',
   media_stale_timeout_sec: '300',
+  media_ma_enabled: '0',
+  media_ma_url: '',
+  media_ma_token: '',
+  media_ma_players: '',
+  media_ma_player_targets: '{}',
+  media_local_library_dir: '',
+  media_getsongbpm_api_key: '',
   media_lastfm_enabled: '0',
   media_lastfm_username: '',
   media_lastfm_api_key: '',
@@ -140,7 +157,54 @@ export function Settings() {
   const [showDemoModal, setShowDemoModal] = useState(false)
   const [spotifyConnected, setSpotifyConnected] = useState(false)
   const [copiedSpotifyUri, setCopiedSpotifyUri] = useState(false)
-  const [mediaTab, setMediaTab] = useState('spotify') // 'spotify' | 'homeassistant' | 'scrobble' | 'webhook'
+  const [settingsQuery, setSettingsQuery] = useState('')
+  const [wallpaperUploading, setWallpaperUploading] = useState(false)
+  const wallpaperInputRef = useRef(null)
+  const lastPatternRef = useRef('aurora')
+  const backgroundType = getBackgroundType(background)
+  useEffect(() => {
+    if (backgroundType === 'pattern' && background.pattern) {
+      lastPatternRef.current = background.pattern
+    }
+  }, [backgroundType, background.pattern])
+  const searchResult = useMemo(() => filterSettingsSections(settingsQuery), [settingsQuery])
+  const showSection = useCallback((id) => searchResult.matchedIds.has(id), [searchResult])
+  const isFilteringSettings = settingsQuery.trim().length > 0
+
+  useEffect(() => {
+    if (searchResult.suggestedMediaTab) {
+      setMediaTab(searchResult.suggestedMediaTab)
+    }
+  }, [searchResult.suggestedMediaTab])
+
+  const handleWallpaperUpload = async (file) => {
+    if (!file) return
+    setWallpaperUploading(true)
+    try {
+      const form = new FormData()
+      form.append('file', file)
+      const res = await settingsApi.uploadWallpaper(form)
+      setBackground({ pattern: 'wallpaper', wallpaperUrl: res.url })
+      addToast({ message: 'Background wallpaper uploaded', type: 'success' })
+    } catch (err) {
+      addToast({ message: `Wallpaper upload failed: ${err.message}`, type: 'error' })
+    } finally {
+      setWallpaperUploading(false)
+      if (wallpaperInputRef.current) wallpaperInputRef.current.value = ''
+    }
+  }
+
+  const handleWallpaperRemove = async () => {
+    try {
+      await settingsApi.deleteWallpaper()
+      setBackground({ wallpaperUrl: null, pattern: background.pattern === 'wallpaper' ? 'none' : background.pattern })
+      addToast({ message: 'Background wallpaper removed', type: 'info' })
+    } catch (err) {
+      addToast({ message: `Failed to remove wallpaper: ${err.message}`, type: 'error' })
+    }
+  }
+
+  const [mediaTab, setMediaTab] = useState('spotify') // 'spotify' | 'musicassistant' | 'homeassistant' | 'scrobble' | 'webhook' | 'analyzer'
   const [mediaStatus, setMediaStatus] = useState(null)
   const [mediaSyncing, setMediaSyncing] = useState(false)
   const [showHaToken, setShowHaToken] = useState(false)
@@ -226,6 +290,11 @@ export function Settings() {
       weatherApi.getCurrent().catch(() => ({ state: null, mappings: null }))
     ]).then(([s, spot, mStat, tgStat, mcpRes, acpRes, weather]) => {
       setSettings({ ...DEFAULTS, ...s })
+      if (s.ui_wallpaper_version) {
+        setBackground({ wallpaperUrl: `/api/settings/wallpaper?v=${s.ui_wallpaper_version}` })
+      } else if (background?.wallpaperUrl) {
+        setBackground({ wallpaperUrl: null })
+      }
       if (s.advanced_mode !== undefined) {
         setAdvancedMode(s.advanced_mode === 'true')
       }
@@ -764,9 +833,46 @@ export function Settings() {
         </div>
       )}
 
+      <div className={styles.settingsSearchBar} role="search" aria-label="Search settings">
+        <input
+          type="search"
+          className={styles.settingsSearchInput}
+          placeholder="Search settings (e.g. music assistant, crate, wallpaper, mqtt, backup)..."
+          value={settingsQuery}
+          onChange={e => setSettingsQuery(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Escape') setSettingsQuery('') }}
+          aria-label="Filter settings sections"
+        />
+        {isFilteringSettings && (
+          <div className={styles.settingsSearchMeta}>
+            <span>{searchResult.totalMatched} of {SETTINGS_SECTIONS.length} sections</span>
+            <button
+              type="button"
+              className={styles.nudgeSmallBtn}
+              onClick={() => setSettingsQuery('')}
+            >
+              Clear
+            </button>
+          </div>
+        )}
+      </div>
+
       <div className={styles.sections}>
+        {isFilteringSettings && searchResult.totalMatched === 0 && (
+          <div className={styles.settingsEmptyState}>
+            <p>No settings sections matched &ldquo;{settingsQuery.trim()}&rdquo;.</p>
+            <button
+              type="button"
+              className={styles.secondaryBtn}
+              onClick={() => setSettingsQuery('')}
+            >
+              Clear search
+            </button>
+          </div>
+        )}
+
         {/* Time & Clock */}
-        <section className={styles.section} aria-labelledby="time-heading">
+        <section className={styles.section} aria-labelledby="time-heading" hidden={!showSection('time')}>
           <h2 id="time-heading" className={styles.sectionTitle}>Time & Clock</h2>
           <p className={styles.sectionDesc}>
             Schedules and automations run on server time, which follows the host clock (Docker, Proxmox, and Unraid hosts all synchronize via NTP). No separate NTP setup is needed inside WLEDashboard.
@@ -835,7 +941,7 @@ export function Settings() {
         </section>
 
         {/* Unit System & Display */}
-        <section className={styles.section} aria-labelledby="units-heading">
+        <section className={styles.section} aria-labelledby="units-heading" hidden={!showSection('units')}>
           <h2 id="units-heading" className={styles.sectionTitle}>Display & Unit System</h2>
           <p className={styles.sectionDesc}>
             Choose your preferred measurement system for 3D Spatial View room dimensions and layout positioning.
@@ -931,7 +1037,7 @@ export function Settings() {
         </section>
 
         {/* Appearance & Command Palette */}
-        <section className={styles.section} aria-labelledby="appearance-heading">
+        <section className={styles.section} aria-labelledby="appearance-heading" hidden={!showSection('appearance')}>
           <h2 id="appearance-heading" className={styles.sectionTitle}>Appearance &amp; Command Palette</h2>
           <p className={styles.sectionDesc}>
             Configure workspace surface styling, live optical strip canvases, shared card swatches, and global Ctrl+K search scope.
@@ -1020,30 +1126,186 @@ export function Settings() {
         </section>
 
         {/* Background & Ambiance */}
-        <section className={styles.section} aria-labelledby="background-heading">
+        <section className={styles.section} aria-labelledby="background-heading" hidden={!showSection('background')}>
           <h2 id="background-heading" className={styles.sectionTitle}>Background & Ambiance</h2>
           <p className={styles.sectionDesc}>
-            Dress the app shell with a subtle pattern. Pick a fixed color or follow the live output of a device or group.
+            Choose between a live ambient pattern or a custom uploaded wallpaper behind every view.
           </p>
           <div className={styles.fields}>
             <SettingField
-              label="Pattern"
-              hint="Subtle shell dressing behind every view"
-              id="bg_pattern"
+              label="Background Type"
+              hint="Turn off background dressing, pick an ambient pattern, or upload a custom wallpaper"
+              id="bg_type"
             >
-              <select
-                className={styles.selectInput}
-                value={background.pattern}
-                onChange={e => setBackground({ pattern: e.target.value })}
-                aria-label="Background pattern"
-              >
-                {BACKGROUND_PATTERNS.map(p => (
-                  <option key={p.id} value={p.id}>{p.label}</option>
+              <div className={styles.unitToggleGroup} role="group" aria-label="Background type">
+                {BACKGROUND_TYPES.map(t => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    aria-pressed={backgroundType === t.id}
+                    className={[styles.unitToggleBtn, backgroundType === t.id && styles.unitToggleActive].filter(Boolean).join(' ')}
+                    onClick={() => {
+                      if (t.id === 'none') {
+                        setBackground({ pattern: 'none' })
+                      } else if (t.id === 'wallpaper') {
+                        setBackground({ pattern: 'wallpaper' })
+                      } else {
+                        setBackground({ pattern: lastPatternRef.current || 'aurora' })
+                      }
+                    }}
+                  >
+                    {t.label}
+                  </button>
                 ))}
-              </select>
+              </div>
             </SettingField>
 
-            {background.pattern !== 'none' && (
+            {backgroundType === 'pattern' && (
+              <SettingField
+                label="Pattern"
+                hint="Subtle shell dressing behind every view"
+                id="bg_pattern"
+              >
+                <select
+                  className={styles.selectInput}
+                  value={PATTERN_OPTIONS.some(p => p.id === background.pattern) ? background.pattern : 'aurora'}
+                  onChange={e => {
+                    lastPatternRef.current = e.target.value
+                    setBackground({ pattern: e.target.value })
+                  }}
+                  aria-label="Background pattern"
+                >
+                  {PATTERN_OPTIONS.map(p => (
+                    <option key={p.id} value={p.id}>{p.label}</option>
+                  ))}
+                </select>
+              </SettingField>
+            )}
+
+            {backgroundType === 'wallpaper' && (
+              <>
+                <SettingField
+                  label="Wallpaper Image"
+                  hint="PNG, JPEG, WEBP, or GIF up to 10 MB. Stored on the server so all LAN browsers share it."
+                  id="bg_wallpaper_upload"
+                >
+                  <div className={styles.wallpaperActionRow}>
+                    <input
+                      ref={wallpaperInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      style={{ display: 'none' }}
+                      onChange={e => handleWallpaperUpload(e.target.files?.[0])}
+                    />
+                    <button
+                      type="button"
+                      className={styles.secondaryBtn}
+                      disabled={wallpaperUploading}
+                      onClick={() => wallpaperInputRef.current?.click()}
+                    >
+                      {wallpaperUploading ? 'Uploading...' : (background.wallpaperUrl ? 'Replace Wallpaper' : 'Upload Wallpaper')}
+                    </button>
+                    {background.wallpaperUrl && (
+                      <button
+                        type="button"
+                        className={styles.secondaryBtn}
+                        onClick={handleWallpaperRemove}
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </SettingField>
+
+                {background.wallpaperUrl && (
+                  <div className={styles.wallpaperPreviewBox} aria-label="Wallpaper preview">
+                    <div
+                      className={styles.wallpaperPreviewInner}
+                      style={buildWallpaperStyle({
+                        url: background.wallpaperUrl,
+                        fit: background.wallpaperFit,
+                        position: background.wallpaperPosition,
+                        opacity: background.wallpaperOpacity,
+                        blur: background.wallpaperBlur,
+                      })}
+                    />
+                  </div>
+                )}
+
+                <SettingField
+                  label="Display Mode"
+                  hint="How the wallpaper scales or repeats across the viewport"
+                  id="bg_wallpaper_fit"
+                >
+                  <div className={styles.unitToggleGroup}>
+                    {WALLPAPER_FIT_MODES.map(m => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className={[styles.unitToggleBtn, (background.wallpaperFit || 'cover') === m.id && styles.unitToggleActive].filter(Boolean).join(' ')}
+                        onClick={() => setBackground({ wallpaperFit: m.id })}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                </SettingField>
+
+                {['cover', 'contain', 'center'].includes(background.wallpaperFit || 'cover') && (
+                  <SettingField
+                    label="Alignment"
+                    hint="Anchor position for the image"
+                    id="bg_wallpaper_pos"
+                  >
+                    <select
+                      id="bg_wallpaper_pos"
+                      className={styles.selectInput}
+                      value={background.wallpaperPosition || 'center'}
+                      onChange={e => setBackground({ wallpaperPosition: e.target.value })}
+                      aria-label="Wallpaper alignment"
+                    >
+                      {WALLPAPER_POSITIONS.map(p => (
+                        <option key={p.id} value={p.id}>{p.label}</option>
+                      ))}
+                    </select>
+                  </SettingField>
+                )}
+
+                <SettingField
+                  label={`Opacity (${Math.round((background.wallpaperOpacity ?? 0.35) * 100)}%)`}
+                  hint="Keep subtle so cards and controls stay legible"
+                  id="bg_wallpaper_opacity"
+                >
+                  <input
+                    id="bg_wallpaper_opacity"
+                    type="range"
+                    min="0.05"
+                    max="1"
+                    step="0.05"
+                    value={background.wallpaperOpacity ?? 0.35}
+                    onChange={e => setBackground({ wallpaperOpacity: Number(e.target.value) })}
+                  />
+                </SettingField>
+
+                <SettingField
+                  label={`Blur (${background.wallpaperBlur ?? 0}px)`}
+                  hint="Optional soft blur behind translucent surfaces"
+                  id="bg_wallpaper_blur"
+                >
+                  <input
+                    id="bg_wallpaper_blur"
+                    type="range"
+                    min="0"
+                    max="24"
+                    step="1"
+                    value={background.wallpaperBlur ?? 0}
+                    onChange={e => setBackground({ wallpaperBlur: Number(e.target.value) })}
+                  />
+                </SettingField>
+              </>
+            )}
+
+            {background.pattern !== 'none' && background.pattern !== 'wallpaper' && (
               <SettingField
                 label="Color Source"
                 hint="Fixed color or live light output"
@@ -1064,7 +1326,7 @@ export function Settings() {
               </SettingField>
             )}
 
-            {background.pattern !== 'none' && background.mode === 'custom' && (
+            {background.pattern !== 'none' && background.pattern !== 'wallpaper' && background.mode === 'custom' && (
               <SettingField
                 label="Pattern Color"
                 hint="Tint for the pattern"
@@ -1080,7 +1342,7 @@ export function Settings() {
               </SettingField>
             )}
 
-            {background.pattern !== 'none' && background.mode === 'device' && (
+            {background.pattern !== 'none' && background.pattern !== 'wallpaper' && background.mode === 'device' && (
               <SettingField
                 label="Follow Device"
                 hint="Pattern follows this light in real time"
@@ -1100,7 +1362,7 @@ export function Settings() {
               </SettingField>
             )}
 
-            {background.pattern !== 'none' && background.mode === 'group' && (
+            {background.pattern !== 'none' && background.pattern !== 'wallpaper' && background.mode === 'group' && (
               <SettingField
                 label="Follow Group"
                 hint="Pattern follows the blended group output"
@@ -1123,7 +1385,7 @@ export function Settings() {
         </section>
 
         {/* Spatial View Options */}
-        <section className={styles.section} aria-labelledby="spatial-heading">
+        <section className={styles.section} aria-labelledby="spatial-heading" hidden={!showSection('spatial')}>
           <h2 id="spatial-heading" className={styles.sectionTitle}>Spatial View</h2>
           <p className={styles.sectionDesc}>
             Configure your 3D digital twin experience.
@@ -1161,7 +1423,7 @@ export function Settings() {
         </section>
 
         {/* Polling */}
-        <section className={styles.section} aria-labelledby="polling-heading">
+        <section className={styles.section} aria-labelledby="polling-heading" hidden={!showSection('polling')}>
           <h2 id="polling-heading" className={styles.sectionTitle}>Polling</h2>
           <p className={styles.sectionDesc}>
             How often WLEDashboard fetches state from each device. Lower values
@@ -1205,7 +1467,7 @@ export function Settings() {
         </section>
 
         {/* Device Names */}
-        <section className={styles.section} aria-labelledby="names-heading">
+        <section className={styles.section} aria-labelledby="names-heading" hidden={!showSection('names')}>
           <h2 id="names-heading" className={styles.sectionTitle}>Device Names</h2>
           <p className={styles.sectionDesc}>
             Pull the friendly name stored on each controller (the Name field in
@@ -1305,7 +1567,7 @@ export function Settings() {
         </section>
 
         {/* Media Sync */}
-        <section className={styles.section} aria-labelledby="media-heading">
+        <section className={styles.section} aria-labelledby="media-heading" hidden={!showSection('media')}>
           <div className={styles.sectionHeaderRow}>
             <h2 id="media-heading" className={styles.sectionTitle}>Media Sync</h2>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
@@ -1368,7 +1630,7 @@ export function Settings() {
           <div className={styles.fields}>
             <SettingField
               label="Active Source Arbitration"
-              hint="Auto uses priority order (Webhook > Home Assistant > Spotify > Last.fm > ListenBrainz), or pin a single provider"
+              hint="Auto uses priority order (Webhook > Music Assistant > Home Assistant > Spotify > Last.fm > ListenBrainz), or pin a single provider"
               id="media_active_mode"
             >
               <select
@@ -1378,6 +1640,7 @@ export function Settings() {
                 onChange={e => handleImmediateChange('media_active_mode', e.target.value)}
               >
                 <option value="auto">Auto Priority (Recommended)</option>
+                <option value="musicassistant">Music Assistant Only</option>
                 <option value="spotify">Spotify Only</option>
                 <option value="homeassistant">Home Assistant Only</option>
                 <option value="lastfm">Last.fm Only</option>
@@ -1408,9 +1671,11 @@ export function Settings() {
           <div className={styles.providerTabs} role="tablist" aria-label="Media Sync providers">
             {[
               { id: 'spotify', label: 'Spotify' },
+              { id: 'musicassistant', label: 'Music Assistant' },
               { id: 'homeassistant', label: 'Home Assistant' },
               { id: 'scrobble', label: 'Last.fm & ListenBrainz' },
               { id: 'webhook', label: 'Push Webhook' },
+              { id: 'analyzer', label: 'Crate Analyzer' },
             ].map(tab => (
               <button
                 key={tab.id}
@@ -1551,6 +1816,31 @@ export function Settings() {
                 </div>
               </div>
             </>
+          )}
+
+          {/* Tab: Music Assistant (Phase 1) */}
+          {mediaTab === 'musicassistant' && (
+            <MusicAssistantPanel
+              settings={settings}
+              groups={groups}
+              styles={styles}
+              mediaStatus={mediaStatus}
+              handleImmediateChange={handleImmediateChange}
+              handleDebouncedChange={handleDebouncedChange}
+              handleBlur={handleBlur}
+              addToast={addToast}
+            />
+          )}
+
+          {/* Tab: Crate Analyzer (Phase 2) */}
+          {mediaTab === 'analyzer' && (
+            <CrateAnalyzerPanel
+              settings={settings}
+              styles={styles}
+              handleDebouncedChange={handleDebouncedChange}
+              handleBlur={handleBlur}
+              addToast={addToast}
+            />
           )}
 
           {/* Tab 2: Home Assistant media_player (Phase 2) */}
@@ -1833,7 +2123,7 @@ export function Settings() {
         </section>
 
         {/* Telegram Mobile Chat Integration */}
-        <section className={styles.section} aria-labelledby="telegram-heading">
+        <section className={styles.section} aria-labelledby="telegram-heading" hidden={!showSection('telegram')}>
           <div className={styles.sectionHeaderRow}>
             <h2 id="telegram-heading" className={styles.sectionTitle}>Telegram Mobile Chat</h2>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
@@ -2093,7 +2383,7 @@ export function Settings() {
         </section>
 
         {/* AI Agents: MCP & ACP Capabilities */}
-        <section className={styles.section} aria-labelledby="agents-heading">
+        <section className={styles.section} aria-labelledby="agents-heading" hidden={!showSection('agents')}>
           <div className={styles.sectionHeaderRow}>
             <h2 id="agents-heading" className={styles.sectionTitle}>AI Agents (MCP &amp; ACP)</h2>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
@@ -2151,7 +2441,7 @@ export function Settings() {
         </section>
 
         {/* Weather Sync */}
-        <section className={styles.section} aria-labelledby="weather-heading">
+        <section className={styles.section} aria-labelledby="weather-heading" hidden={!showSection('weather')}>
           <h2 id="weather-heading" className={styles.sectionTitle}>Weather Sync</h2>
           <p className={styles.sectionDesc}>
             Connect OpenWeatherMap to automatically reflect live weather conditions via WLED effects on your ambient lights. Requires a free API key from <a href="https://home.openweathermap.org/api_keys" target="_blank" rel="noreferrer" style={{ color: 'var(--accent-cyan)' }}>OpenWeatherMap</a>.
@@ -2370,7 +2660,7 @@ export function Settings() {
 
 
         {/* Home Assistant & MQTT Integration */}
-        <section className={styles.section} aria-labelledby="mqtt-heading">
+        <section className={styles.section} aria-labelledby="mqtt-heading" hidden={!showSection('mqtt')}>
           <h2 id="mqtt-heading" className={styles.sectionTitle}>Home Assistant & MQTT Integration</h2>
           <p className={styles.sectionDesc}>
             Enable MQTT to automatically publish WLED devices, groups, and spatial scenes to Home Assistant via MQTT Auto-Discovery.
@@ -2502,7 +2792,7 @@ export function Settings() {
         </section>
 
         {/* Location & Astronomical Solar Times */}
-        <section className={styles.section} aria-labelledby="location-heading">
+        <section className={styles.section} aria-labelledby="location-heading" hidden={!showSection('location')}>
           <h2 id="location-heading" className={styles.sectionTitle}>Location & Astronomy</h2>
           <p className={styles.sectionDesc}>
             Tap anywhere on the map or click auto-detect to select your general region.
@@ -2579,7 +2869,7 @@ export function Settings() {
 
         {/* Mobile Web App (dynamically hidden on desktop) */}
         {showInstallButton && (
-          <section className={styles.section} aria-labelledby="mobile-app-heading">
+          <section className={styles.section} aria-labelledby="mobile-app-heading" hidden={!showSection('mobile')}>
             <h2 id="mobile-app-heading" className={styles.sectionTitle}>Mobile Web App</h2>
             <div className={styles.field}>
               <div className={styles.fieldMeta}>
@@ -2613,7 +2903,7 @@ export function Settings() {
           </section>
         )}
         {/* Advanced Mode */}
-        <section className={styles.section} aria-labelledby="advanced-heading">
+        <section className={styles.section} aria-labelledby="advanced-heading" hidden={!showSection('advanced')}>
           <div className={styles.sectionHeader}>
             <h2 id="advanced-heading" className={styles.sectionTitle}>Advanced Mode</h2>
             <p className={styles.sectionSubtitle}>
@@ -2641,7 +2931,7 @@ export function Settings() {
 
         {/* About */}
         {/* Backup & Restore */}
-        <section className={styles.section} aria-labelledby="backup-heading">
+        <section className={styles.section} aria-labelledby="backup-heading" hidden={!showSection('backup')}>
           <div className={styles.sectionHeader}>
             <h2 id="backup-heading" className={styles.sectionTitle}>Backup & Restore</h2>
             <p className={styles.sectionSubtitle}>
@@ -2858,7 +3148,7 @@ export function Settings() {
         </section>
 
         {/* About */}
-        <section className={styles.section} aria-labelledby="about-heading">
+        <section className={styles.section} aria-labelledby="about-heading" hidden={!showSection('about')}>
           <h2 id="about-heading" className={styles.sectionTitle}>About</h2>
           <div className={styles.aboutGrid}>
             <AboutRow label="Website" value={<a href="https://wledashboard.com" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-cyan)' }}>wledashboard.com</a>} />

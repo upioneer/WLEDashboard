@@ -2,17 +2,51 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useUIStore } from '../../stores/uiStore.js'
 import { useDeviceStore } from '../../stores/deviceStore.js'
 import { useGroupStore } from '../../stores/groupStore.js'
-import { resolveBackgroundColor, withAlpha } from '../../lib/background.js'
+import { resolveBackgroundColor, withAlpha, buildWallpaperStyle } from '../../lib/background.js'
+import { settingsApi } from '../../lib/api.js'
 import { hexToRgb } from '../../lib/colors.js'
 import styles from './AmbientBackground.module.css'
 
 export function AmbientBackground() {
   const background = useUIStore(s => s.background)
+  const setBackground = useUIStore(s => s.setBackground)
   const devices = useDeviceStore(s => s.devices)
   const groups = useGroupStore(s => s.groups)
   const color = resolveBackgroundColor(background, { devices, groups })
 
+  // Sync uploaded wallpaper version from server across browsers/devices
+  useEffect(() => {
+    if (background?.pattern !== 'wallpaper') return
+    if (background.wallpaperUrl) return
+    let active = true
+    settingsApi.get().then((s) => {
+      if (!active) return
+      if (s?.ui_wallpaper_version) {
+        setBackground({ wallpaperUrl: `/api/settings/wallpaper?v=${s.ui_wallpaper_version}` })
+      }
+    }).catch(() => {})
+    return () => { active = false }
+  }, [background?.pattern, background?.wallpaperUrl, setBackground])
+
   if (!background || background.pattern === 'none') return null
+
+  if (background.pattern === 'wallpaper') {
+    if (!background.wallpaperUrl) return null
+    return (
+      <div className={styles.layer} aria-hidden="true">
+        <div
+          className={styles.wallpaper}
+          style={buildWallpaperStyle({
+            url: background.wallpaperUrl,
+            fit: background.wallpaperFit,
+            position: background.wallpaperPosition,
+            opacity: background.wallpaperOpacity,
+            blur: background.wallpaperBlur,
+          })}
+        />
+      </div>
+    )
+  }
 
   return (
     <div className={styles.layer} aria-hidden="true">

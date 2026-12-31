@@ -62,6 +62,7 @@ function applyMigrations(db) {
     { version: 12, sql: migration_012 },
     { version: 13, sql: migration_013 },
     { version: 14, sql: migration_014 },
+    { version: 15, sql: migration_015 },
   ]
 
   for (const m of migrations) {
@@ -340,4 +341,36 @@ const migration_013 = `
 const migration_014 = `
   ALTER TABLE schedules ADD COLUMN days_of_week TEXT DEFAULT '[0,1,2,3,4,5,6]';
   ALTER TABLE schedules ADD COLUMN offset_minutes INTEGER DEFAULT 0;
+`
+
+const migration_015 = `
+  CREATE TABLE IF NOT EXISTS track_analysis (
+    track_key         TEXT PRIMARY KEY,
+    isrc              TEXT,
+    artist            TEXT NOT NULL DEFAULT '',
+    title             TEXT NOT NULL DEFAULT '',
+    album             TEXT,
+    duration_ms       INTEGER,
+    source            TEXT NOT NULL DEFAULT 'metadata',
+    bpm               REAL,
+    bpm_confidence    REAL DEFAULT 0,
+    beat_offset_ms    INTEGER NOT NULL DEFAULT 0,
+    beats_per_bar     INTEGER NOT NULL DEFAULT 4,
+    musical_key       TEXT,
+    camelot           TEXT,
+    mode              TEXT,
+    energy            REAL,
+    valence           REAL,
+    danceability      REAL,
+    energy_curve_json TEXT NOT NULL DEFAULT '[]',
+    sections_json     TEXT NOT NULL DEFAULT '[]',
+    beatgrid_json     TEXT NOT NULL DEFAULT '[]',
+    palette_json      TEXT NOT NULL DEFAULT '[]',
+    local_path        TEXT,
+    manual_override   INTEGER NOT NULL DEFAULT 0,
+    analyzed_at       TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at        TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_track_analysis_isrc ON track_analysis(isrc);
 `

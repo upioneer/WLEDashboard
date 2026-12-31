@@ -134,11 +134,22 @@ export const useUIStore = create((set, get) => ({
   },
 
   background: (() => {
+    const defaults = {
+      pattern: 'none',
+      mode: 'custom',
+      color: '#8b5cf6',
+      targetId: null,
+      wallpaperUrl: null,
+      wallpaperFit: 'cover',
+      wallpaperPosition: 'center',
+      wallpaperOpacity: 0.35,
+      wallpaperBlur: 0,
+    }
     try {
       const raw = localStorage.getItem('wled_background')
-      if (raw) return { pattern: 'none', mode: 'custom', color: '#8b5cf6', targetId: null, ...JSON.parse(raw) }
+      if (raw) return { ...defaults, ...JSON.parse(raw) }
     } catch {}
-    return { pattern: 'none', mode: 'custom', color: '#8b5cf6', targetId: null }
+    return defaults
   })(),
   setBackground: (patch) => set(s => {
     const next = { ...s.background, ...patch }

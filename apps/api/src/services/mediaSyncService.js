@@ -8,18 +8,30 @@ import {
   validateOutboundUrl,
   getSecurityPolicyStatus,
 } from './urlSecurityService.js'
+import {
+  getTrackAnalysis,
+  resolveTrackIntelligence,
+  getPlayerLatencyOffset,
+} from './trackAnalysisService.js'
+import {
+  pollMusicAssistantOnce,
+  startMusicAssistantClient,
+  stopMusicAssistantClient,
+  getMusicAssistantConnectionStatus,
+} from './musicAssistantService.js'
 
-export const MEDIA_SOURCES = ['webhook', 'homeassistant', 'spotify', 'lastfm', 'listenbrainz']
+export const MEDIA_SOURCES = ['webhook', 'musicassistant', 'homeassistant', 'spotify', 'lastfm', 'listenbrainz']
 
 export const SOURCE_LABELS = {
   spotify: 'Spotify',
+  musicassistant: 'Music Assistant',
   homeassistant: 'Home Assistant',
   lastfm: 'Last.fm',
   listenbrainz: 'ListenBrainz',
   webhook: 'Webhook',
 }
 
-export const DEFAULT_SOURCE_PRIORITY = ['webhook', 'homeassistant', 'spotify', 'lastfm', 'listenbrainz']
+export const DEFAULT_SOURCE_PRIORITY = ['webhook', 'musicassistant', 'homeassistant', 'spotify', 'lastfm', 'listenbrainz']
 
 const LASTFM_PLACEHOLDER_HASH = '2a96cbd8b46e442fc41c2b86b821562f'
 const FALLBACK_COLORS = [[99, 102, 241], [56, 189, 248], [139, 92, 246]]
@@ -41,6 +53,7 @@ let currentMediaState = { is_playing: false }
 let currentArtwork = null // { buffer, contentType, key, updatedAt }
 let lastDispatchedTrackKey = null
 let activeVersion = 0
+let recomputeSeq = 0
 
 function readSetting(key, fallback = null) {
   try {
@@ -175,9 +188,28 @@ async function extractPaletteFromBuffer(buffer) {
   return FALLBACK_COLORS.map((c) => [...c])
 }
 
-async function dispatchColorsToTargets(colors) {
+async function dispatchColorsToTargets(colors, targetOverride = null) {
   if (!Array.isArray(colors) || colors.length !== 3) return
   const payload = { pl: -1, seg: [{ id: 0, pal: 0, col: colors }] }
+
+  const overrideDeviceIds = Array.isArray(targetOverride?.deviceIds) ? targetOverride.deviceIds.filter(Boolean) : []
+  const overrideGroupIds = Array.isArray(targetOverride?.groupIds) ? targetOverride.groupIds.filter(Boolean) : []
+  const hasOverride = overrideDeviceIds.length > 0 || overrideGroupIds.length > 0
+
+  if (hasOverride) {
+    const allDevices = overrideDeviceIds.length > 0 ? listDevices() : []
+    for (const devId of overrideDeviceIds) {
+      const device = allDevices.find((d) => d.id === devId)
+      if (device && device.is_online !== 0) {
+        Promise.resolve(sendDeviceCommand(device, payload)).catch(() => {})
+      }
+    }
+    for (const grpId of overrideGroupIds) {
+      Promise.resolve(sendGroupCommand(grpId, payload)).catch(() => {})
+    }
+    return
+  }
+
   const { devices, groups } = getMediaTargets()
 
   for (const device of devices) {
@@ -362,6 +394,7 @@ function selectWinningProviderState() {
 }
 
 async function recomputeAndBroadcast(options = {}) {
+  const mySeq = ++recomputeSeq
   const winner = selectWinningProviderState()
   if (!winner || !winner.is_playing) {
     if (currentMediaState.is_playing) {
@@ -387,10 +420,14 @@ async function recomputeAndBroadcast(options = {}) {
       { ...winner, track_id: compositeTrackId },
       options,
     )
+    // A newer state update (e.g. elapsed_time tick or pause) superseded this call
+    if (mySeq !== recomputeSeq) {
+      return currentMediaState
+    }
     if (resolved.colors && resolved.colors.length === 3) {
       colors = resolved.colors
       lastDispatchedTrackKey = dispatchKey
-      await dispatchColorsToTargets(colors)
+      await dispatchColorsToTargets(colors, winner.target_override || null)
     } else {
       lastDispatchedTrackKey = dispatchKey
     }
@@ -410,10 +447,18 @@ async function recomputeAndBroadcast(options = {}) {
       ? resolvedArtUrl
       : (artworkProxyUrl || resolvedArtUrl || null)
 
+  const cachedAnalysis = getTrackAnalysis({
+    isrc: winner.isrc,
+    artist: winner.artist_name,
+    title: winner.track_name,
+  })
+  const latencyOffsetMs = winner.player_id ? getPlayerLatencyOffset(winner.player_id) : 0
+
   const nextState = {
     is_playing: true,
     source: winner.source,
     source_label: SOURCE_LABELS[winner.source] || winner.source,
+    player_id: winner.player_id || null,
     track_id: compositeTrackId,
     track_name: winner.track_name || 'Unknown Track',
     artist_name: winner.artist_name || 'Unknown Artist',
@@ -421,6 +466,14 @@ async function recomputeAndBroadcast(options = {}) {
     album_art: publicUrl,
     artwork_proxy_url: artworkProxyUrl,
     colors: Array.isArray(colors) ? colors : [],
+    duration_ms: winner.duration_ms ?? null,
+    elapsed_ms: winner.elapsed_ms ?? null,
+    elapsed_updated_at_ms: winner.elapsed_ms != null ? Date.now() : null,
+    isrc: winner.isrc || null,
+    local_path: winner.local_path || null,
+    next_track: winner.next_track || null,
+    latency_offset_ms: latencyOffsetMs,
+    analysis: cachedAnalysis || null,
     device_name: winner.device_name || null,
     updated_at: winner.updated_at || new Date().toISOString(),
   }
@@ -432,7 +485,52 @@ async function recomputeAndBroadcast(options = {}) {
   })
 
   notifyMediaSubscribers(nextState)
+
+  // Non-blocking background Track Intelligence resolution when not yet cached
+  if (isNewDispatch && !cachedAnalysis) {
+    const expectedKey = compositeTrackId
+    resolveTrackIntelligence(
+      {
+        artist: nextState.artist_name,
+        title: nextState.track_name,
+        album: nextState.album_name,
+        isrc: nextState.isrc,
+        track_id: compositeTrackId,
+        duration_ms: nextState.duration_ms,
+        local_path: nextState.local_path,
+        palette: nextState.colors,
+      },
+      { fetchImpl: options.fetchImpl || globalThis.fetch }
+    )
+      .then((resolved) => {
+        if (resolved && currentMediaState.is_playing && currentMediaState.track_id === expectedKey) {
+          notifyMediaSubscribers({ ...currentMediaState, analysis: resolved })
+        }
+      })
+      .catch(() => {})
+  }
+
   return nextState
+}
+
+export function refreshCurrentTrackAnalysis() {
+  if (!currentMediaState || !currentMediaState.is_playing) {
+    return currentMediaState
+  }
+  const analysis = getTrackAnalysis({
+    isrc: currentMediaState.isrc,
+    artist: currentMediaState.artist_name,
+    title: currentMediaState.track_name,
+  })
+  const latencyOffsetMs = currentMediaState.player_id
+    ? getPlayerLatencyOffset(currentMediaState.player_id)
+    : (currentMediaState.latency_offset_ms || 0)
+  notifyMediaSubscribers({
+    ...currentMediaState,
+    analysis: analysis || null,
+    latency_offset_ms: latencyOffsetMs,
+  })
+  return currentMediaState
 }
 
 export async function reportProviderState(source, payload, options = {}) {
@@ -457,12 +555,19 @@ export async function reportProviderState(source, payload, options = {}) {
   providerStates.set(normalizedSource, {
     source: normalizedSource,
     is_playing: true,
+    player_id: payload.player_id || null,
     track_id: payload.track_id || null,
     track_name: payload.track_name || 'Unknown Track',
     artist_name: payload.artist_name || 'Unknown Artist',
     album_name: payload.album_name || null,
     album_art: payload.album_art || null,
     album_art_data: payload.album_art_data || null,
+    duration_ms: payload.duration_ms ?? null,
+    elapsed_ms: payload.elapsed_ms ?? null,
+    isrc: payload.isrc || null,
+    local_path: payload.local_path || null,
+    next_track: payload.next_track || null,
+    target_override: payload.target_override || null,
     device_name: payload.device_name || null,
     _requiresProxy: Boolean(options._requiresProxy),
     receivedAtMs: Date.now(),
@@ -833,6 +938,7 @@ export async function startMediaSync() {
   const { startSpotifyPoller } = await import('./spotifyService.js')
   if (gen !== mediaPollerGen) return
   startSpotifyPoller()
+  startMusicAssistantClient()
   scheduleLastfmLoop(gen)
   scheduleListenBrainzLoop(gen)
   scheduleHaLoop(gen)
@@ -846,6 +952,7 @@ export async function stopMediaSync() {
       pollerTimers[key] = null
     }
   }
+  stopMusicAssistantClient()
   try {
     const { stopSpotifyPoller } = await import('./spotifyService.js')
     stopSpotifyPoller()
@@ -856,6 +963,7 @@ export async function syncMediaNow({ fetchImpl = globalThis.fetch } = {}) {
   const { pollSpotifyOnce } = await import('./spotifyService.js')
   await Promise.allSettled([
     pollSpotifyOnce({ fetchImpl }),
+    pollMusicAssistantOnce({ fetchImpl }),
     pollLastfmOnce({ fetchImpl }),
     pollListenBrainzOnce({ fetchImpl }),
     pollHomeAssistantMediaOnce({ fetchImpl }),
@@ -867,9 +975,11 @@ export function getMediaStatus() {
   pruneStaleWebhookState()
   const { devices, groups } = getMediaTargets()
   const hasSpotify = Boolean(readSetting('spotify_refresh_token'))
+  const hasMa = readSetting('media_ma_enabled') === '1' && Boolean(readSetting('media_ma_url'))
   const hasLastfm = readSetting('media_lastfm_enabled') === '1' && Boolean(readSetting('media_lastfm_username')) && Boolean(readSetting('media_lastfm_api_key'))
   const hasListenBrainz = readSetting('media_listenbrainz_enabled') === '1' && Boolean(readSetting('media_listenbrainz_username'))
   const hasHa = readSetting('media_ha_enabled') === '1' && Boolean(readSetting('media_ha_url')) && Boolean(readSetting('media_ha_token'))
+  const maStatus = getMusicAssistantConnectionStatus()
 
   const providers = {}
   for (const src of MEDIA_SOURCES) {
@@ -877,6 +987,7 @@ export function getMediaStatus() {
     const meta = providerMeta.get(src) || {}
     let configured = false
     if (src === 'spotify') configured = hasSpotify
+    if (src === 'musicassistant') configured = hasMa
     if (src === 'lastfm') configured = hasLastfm
     if (src === 'listenbrainz') configured = hasListenBrainz
     if (src === 'homeassistant') configured = hasHa
@@ -889,8 +1000,9 @@ export function getMediaStatus() {
       is_playing: Boolean(st.is_playing),
       track_name: st.track_name || null,
       artist_name: st.artist_name || null,
-      lastCheckedAt: meta.lastCheckedAt || null,
-      error: meta.error || null,
+      lastCheckedAt: src === 'musicassistant' ? (maStatus.lastEventAt || meta.lastCheckedAt || null) : (meta.lastCheckedAt || null),
+      error: src === 'musicassistant' ? (maStatus.error || meta.error || null) : (meta.error || null),
+      ...(src === 'musicassistant' ? { connected: maStatus.connected, authenticated: maStatus.authenticated } : {}),
     }
   }
 

@@ -200,6 +200,8 @@
 * [ ] Lightweight `apps/cli` companion tool for headless fleet control and scripting
 * [x] Dashboard card LED density visualization in `DeviceOpticalBar` (distinct diode pitch and optical bleed for 30/m, 60/m, 96/m, and 144/m, plus seamless diffused COB bars at 160/m and above)
 * [x] Dashboard card live effect and palette animations via shared `effectSimulator` module with card palette selector and COB density picker options
+* [x] Settings quick search bar filtering all 17 sections and auto selecting matching Media Sync tabs
+* [x] Custom Background Wallpaper uploader (PNG, JPEG, WEBP, GIF) with Fill, Fit, Stretch, Center, and Tile modes plus alignment, opacity, and blur controls
 
 ## PLANNED: MULTI PLATFORM LIGHTING SUPPORT
 
@@ -218,4 +220,30 @@
 * [ ] Home Assistant `light.*` entity bridge provider: reuse existing HA connection settings to bring HA managed lights into WLEDashboard groups, spatial view, and sync engines (update docs with token scope and polling latency expectations)
 * [ ] Matter controller provider via `matter.js`: `OnOff`, `LevelControl`, and `ColorControl` clusters over local IPv6/UDP with PIN/QR or multi admin commissioning (update docs with commissioning prerequisites and cluster limitations)
 * [ ] Optional Twinkly local provider: UDP port `5555` discovery, HTTP challenge response authentication, and realtime frame streaming (update docs noting unofficial reverse engineered protocol caveats)
+
+## PLANNED: MUSIC ASSISTANT INTEGRATION & LIGHTING DIRECTOR
+
+### Phase 1: Music Assistant Native Integration
+* [x] Native Music Assistant WebSocket client (`/ws` on port `8095` with bearer token auth) and REST `/api` helper integrated as a first class provider in `mediaSyncService.js` alongside Spotify, Home Assistant, Last.fm, ListenBrainz, and Webhook
+* [x] Real time `player_updated` and `queue_updated` event ingestion tracking `elapsed_time`, playback state, album art via `/imageproxy`, and next track queue lookahead
+* [x] Player discovery (`players/all`, `player_queues/all`), per player WLED group or room target mapping, and Settings UI configuration card with connection test and player selector
+* [x] Per player audio latency offset calibration (milliseconds) plus quick phase nudge controls (minus and plus ms buttons in UI) to align light cues with speaker buffering (AirPlay, Sonos, Cast, Snapcast)
+
+### Phase 2: Track Intelligence & Crate Analyzer
+* [x] Persistent SQLite `track_analysis` cache keyed by ISRC, normalized `artist::title`, or local file fingerprint storing BPM, beatgrid downbeats, musical key and mode (Camelot wheel), bar energy curve, and structural sections (intro, verse, buildup, drop, breakdown, outro)
+* [x] Tier 1 local audio deep analysis worker (native WAV PCM decoder plus optional FFmpeg decode for MP3, FLAC, M4A, OGG, and OPUS) to batch analyze local music libraries and Music Assistant queue lookahead tracks
+* [x] Tier 2 metadata lookup fallback for streaming tracks (Spotify and Music Assistant cloud providers) resolving track metadata against third party BPM, key, and energy APIs combined with `node-vibrant` album art palettes plus manual BPM, Tap Tempo, key, and beat offset overrides
+
+### Phase 3: Lighting Director Choreography Engine
+* [ ] Unified calibrated beat clock driven by either Music Assistant or Spotify playback state
+* [ ] DMX inspired fixture roles per device or group (`ambient_wash`, `accent`, `blinder`, `sweep`) so high energy drops punch accents while ambient washes transition smoothly
+* [ ] Selectable Director Styles (`Chill Lounge`, `Groove`, `Club`, `Spatial Sweep`) driving BPM scaled WLED JSON effects, key matched palettes, 30 FPS DDP Virtual Strip sweeps, and 3D room anchor choreography
+* [ ] Optional export of generated track cue sheets into Studio Timeline Editor so favorite tracks can be hand customized and saved
+* [ ] Dedicated Music and Lighting Director sidebar workspace (housing Music Assistant playlist crate selection, live beatgrid and section monitor, fixture role assignment, and Director Styles while keeping credentials and server setup inside Settings)
+
+### Phase 4: Sendspin Direct Audio Sync (Stretch)
+* [ ] Lightweight Music Assistant Sendspin audio receiver allowing headless server side audio reception for automatic zero drift beat phase locking and browser free live FFT reactive overlays
+
+### Documentation & Support Matrix
+* [ ] Document Music Assistant setup, token generation, player latency calibration, local versus streaming analysis capabilities, and limitations in `apps/web/src/views/Guides/guidesData.js`, `project_details/playbooks/user_guide.md`, and `README.md` as each phase ships
 
